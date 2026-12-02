@@ -264,8 +264,8 @@ function fillQuestions(root, stats) {
   );
 }
 
-function fillCampaignCards(root, campaign, dayIndex) {
-  const day = campaign.days[dayIndex] || {
+function fillCampaignCards(root, campaignDays, dayIndex) {
+  const day = campaignDays[dayIndex] || {
     accounts: 0, buyers: 0, revenue: 0, referrals: {},
   };
   const metrics = [
@@ -302,7 +302,7 @@ function fillCampaignCards(root, campaign, dayIndex) {
 
   root.querySelector("#hvcoCampaignTable").innerHTML = renderTable(
     ["Day", "New accounts / 26", "New paying users / 8", "Revenue / ₦6,000"],
-    campaign.days.map((row, index) => [
+    campaignDays.map((row, index) => [
       `Day ${index + 1}`,
       `${formatNumber(row.accounts)} / ${ACCOUNT_TARGET}`,
       `${formatNumber(row.buyers)} / ${BUYER_TARGET}`,
@@ -634,7 +634,13 @@ export async function renderHvcoDashboard(content) {
   try {
     const configSnapshot = await getDoc(doc(db, "hvco_config", "settings"));
     const config = configSnapshot.exists() ? configSnapshot.data() : {};
-    day1Date = await getDayOne(config);
+    let dayOneDetectionFailed = false;
+    try {
+      day1Date = await getDayOne(config);
+    } catch (error) {
+      dayOneDetectionFailed = true;
+      console.error("Could not detect the first HVCO page-view date:", error);
+    }
     const dateInput = content.querySelector("#hvcoDay1Override");
     dateInput.value = config.day1Override || day1Date || "";
     populateDayFilter();
@@ -708,12 +714,15 @@ export async function renderHvcoDashboard(content) {
       }
     });
     if (!day1Date) {
-      status.textContent = "No page views yet. Set a Day 1 override to prepare the dashboard.";
+      status.textContent = dayOneDetectionFailed
+        ? "Could not detect Day 1 automatically. Set a Day 1 override below; also verify the Firestore indexes and admin access are deployed."
+        : "No page views yet. Set a Day 1 override to prepare the dashboard.";
       return;
     }
     await refresh(true);
   } catch (error) {
     console.error("Could not initialize HVCO analytics:", error);
-    status.textContent = "The HVCO analytics setup could not be loaded.";
+    const errorCode = typeof error?.code === "string" ? ` (${error.code})` : "";
+    status.textContent = `HVCO setup failed${errorCode}. Check admin access and deployed Firestore rules.`;
   }
 }
