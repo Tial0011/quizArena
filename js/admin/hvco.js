@@ -208,16 +208,15 @@ function fillFunnel(root, stats) {
 
 function fillSources(root, stats) {
   const sources = stats.sources || {};
-  const sourceNames = ["class", "main", "tiktok", "linkedin", "status", "direct"];
-  const rows = sourceNames.map((source) => {
+  const sourceNames = [
+    ["tiktok", "TikTok"],
+    ["main", "WhatsApp"],
+    ["linkedin", "LinkedIn"],
+  ];
+  const rows = sourceNames.map(([source, label]) => {
     const record = sources[source] || {};
-    const sourceLabel = source === "main"
-      ? "WhatsApp"
-      : source === "direct"
-        ? "Direct / no src"
-        : source;
     return [
-      escapeHtml(sourceLabel),
+      escapeHtml(label),
       formatNumber(record.visitors),
       formatNumber(record.pageViews),
       formatNumber(record.ctaClicks),

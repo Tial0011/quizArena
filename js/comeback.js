@@ -5,7 +5,7 @@ import {
   serverTimestamp,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
-const SOURCES = new Set(["class", "main", "tiktok", "linkedin", "status"]);
+const SOURCES = new Set(["main", "tiktok", "linkedin"]);
 const BRAINSTORMING_GROUP_LINK =
   "https://chat.whatsapp.com/DQqce94HICpF0IbTjnBAC1?s=cl&p=a&iam=2";
 const app = document.getElementById("app");
