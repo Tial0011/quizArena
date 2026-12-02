@@ -211,9 +211,9 @@ function renderQuestion(index, analytics) {
         <span class="hvco-completion-label">Progress made · 3 of 3</span>
         <h3>You've put active recall into practice.</h3>
         <blockquote>
-          “You don't need to catch up on everything today. Pick one topic, focus for ten minutes, then quiz yourself on what you remember.”
+          “Before you leave, write down one topic you missed. Find the notes, give it ten focused minutes, then test yourself on what you remember.”
         </blockquote>
-        <p>That’s your next move: choose one topic and give it a focused ten minutes.</p>
+        <p>Small, specific steps are how you put your academic comeback in motion.</p>
         <a class="hvco-button" href="${BRAINSTORMING_GROUP_LINK}" target="_blank" rel="noopener noreferrer" data-cta="questions">
           Join the brainstorming group
         </a>
@@ -314,7 +314,7 @@ export function renderComebackPage() {
         </a>
         <div class="hvco-hero-copy">
           <span class="hvco-kicker">A <strong>FREE</strong> practical guide for UNIMED 100L students</span>
-          <h1>5 shocking steps to your 100L academic comeback<span class="hvco-hero-hook">Even if you slept through class. <strong>(Step 3 might change how you study.)</strong></span></h1>
+          <h1>5 Shocking Steps to your 100L Academic Comeback<span class="hvco-hero-hook">Even if you slept through class. <strong>(Step 3 might change how you study.)</strong></span></h1>
           <p class="hvco-subtitle">A step-by-step guide for 100L students who missed lectures, don't understand their lecturers, or feel behind. Quick enough to read between lectures.</p>
           <div class="hvco-value-list" aria-label="What you'll get from this guide">
             <span><b aria-hidden="true">01</b> A manageable catch-up plan</span>
@@ -357,7 +357,7 @@ export function renderComebackPage() {
           Join the brainstorming group
         </a>
       </section>
-      <footer class="hvco-footer"><img class="hvco-logo" src="/icons/icon-192.png" width="34" height="34" alt="" /><span>Quiz Arena</span></footer>
+      <footer class="hvco-footer"><span>Quiz Arena</span></footer>
     </main>
     <div class="hvco-sticky-cta">
       <a class="hvco-button" href="${BRAINSTORMING_GROUP_LINK}" target="_blank" rel="noopener noreferrer" data-cta="sticky">
