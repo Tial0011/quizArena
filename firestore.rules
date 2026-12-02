@@ -15,6 +15,46 @@ service cloud.firestore {
     function isSelf(uid) {
       return signedIn() && request.auth.uid == uid;
     }
+    function validHvcoEvent() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+               "eventType", "sessionId", "pageViewId", "src", "g", "createdAt"
+             ])
+             && data.keys().hasOnly([
+               "eventType", "sessionId", "pageViewId", "src", "g", "createdAt",
+               "step", "depth", "questionId", "option", "correct", "ctaId", "seconds"
+             ])
+             && data.eventType in [
+               "page_view", "scroll_depth", "step_reached", "question_attempt",
+               "cta_click", "time_on_page", "bottom_reached"
+             ]
+             && data.sessionId is string
+             && data.sessionId.size() >= 16
+             && data.sessionId.size() <= 80
+             && data.pageViewId is string
+             && data.pageViewId.size() >= 16
+             && data.pageViewId.size() <= 80
+             && data.src in ["class", "main", "tiktok", "linkedin", "status", "direct"]
+             && data.g is string
+             && data.g.size() <= 80
+             && data.createdAt == request.time
+             && (
+               data.eventType == "page_view"
+               || data.eventType == "bottom_reached"
+               || (data.eventType == "step_reached"
+                   && data.step is int && data.step >= 1 && data.step <= 5)
+               || (data.eventType == "scroll_depth"
+                   && data.depth is int && data.depth in [25, 50, 75, 100])
+               || (data.eventType == "question_attempt"
+                   && data.questionId in ["q1", "q2", "q3"]
+                   && data.option in ["A", "B", "C", "D"]
+                   && data.correct is bool)
+               || (data.eventType == "cta_click"
+                   && data.ctaId in ["main", "sticky", "questions"])
+               || (data.eventType == "time_on_page"
+                   && data.seconds is int && data.seconds >= 0 && data.seconds <= 86400)
+             );
+    }
 
     // ---------- users ----------
     // Signed-in users can read profiles (group leaderboards need names/streaks).
@@ -176,6 +216,45 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow read: if isAdmin();
       allow update, delete: if false;
+    }
+
+    // HVCO events are anonymous, append-only client writes. Aggregates and
+    // deduplication records are written only by trusted Cloud Functions.
+    match /hvco_events/{eventId} {
+      allow create: if validHvcoEvent();
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+    match /hvco_stats/{day} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /hvco_config/{configId} {
+      allow read, write: if isAdmin();
+    }
+    match /hvco_manual_counts/{day} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+                            && request.resource.data.keys().hasOnly([
+                              "mainGroupMembers", "brainstormingGroupMembers",
+                              "updatedAt", "updatedBy"
+                            ])
+                            && request.resource.data.mainGroupMembers is int
+                            && request.resource.data.mainGroupMembers >= 0
+                            && request.resource.data.brainstormingGroupMembers is int
+                            && request.resource.data.brainstormingGroupMembers >= 0
+                            && request.resource.data.updatedAt == request.time
+                            && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /hvco_visitors/{documentId} {
+      allow read, write: if false;
+    }
+    match /hvco_page_views/{documentId} {
+      allow read, write: if false;
+    }
+    match /hvco_processed_events/{documentId} {
+      allow read, write: if false;
     }
 
     // Everything else is trusted-backend-only.

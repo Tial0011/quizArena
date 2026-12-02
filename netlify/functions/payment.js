@@ -126,6 +126,7 @@ async function verifyPurchase(db, secret, userId, quizIds, txRef, transactionId)
     const ownedSnapshot = await transaction.get(
       db.collection("purchases").where("userId", "==", userId).where("status", "==", "paid"),
     );
+    const isFirstPurchase = ownedSnapshot.empty;
     const owned = new Set(ownedSnapshot.docs.map((doc) => doc.data().quizId));
     const toGrant = quizzes.filter((quiz) => !owned.has(quiz.id));
     if (!toGrant.length) return { alreadyOwned: true, purchasedIds: [] };
@@ -144,7 +145,8 @@ async function verifyPurchase(db, secret, userId, quizIds, txRef, transactionId)
     transaction.set(transactionRef, {
       userId, quizIds: toGrant.map((quiz) => quiz.id), txRef, amount: tx.amount,
       amountSettled: tx.amount_settled ?? null, flutterwaveFee: tx.app_fee ?? null,
-      paymentType: tx.payment_type ?? null, processedAt: FieldValue.serverTimestamp(),
+      paymentType: tx.payment_type ?? null, isFirstPurchase,
+      processedAt: FieldValue.serverTimestamp(),
     });
     transaction.update(checkoutOrderRef, {
       status: "completed",

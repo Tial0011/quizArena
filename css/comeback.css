@@ -1,0 +1,380 @@
+.hvco-page {
+  min-height: 100vh;
+  padding: 18px 16px calc(100px + env(safe-area-inset-bottom));
+  background: #f2faf9;
+  color: #0b2a2a;
+  font-family: var(--font-ui, system-ui, sans-serif);
+}
+
+.hvco-page * {
+  box-sizing: border-box;
+}
+
+.hvco-header,
+.hvco-steps,
+.hvco-bottom,
+.hvco-footer {
+  width: min(100%, 760px);
+  margin-inline: auto;
+}
+
+.hvco-header {
+  padding: 8px 0 28px;
+}
+
+.hvco-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 30px;
+  color: #0b2a2a;
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.hvco-logo {
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 12px;
+  background: #155655;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+.hvco-kicker,
+.hvco-step-label {
+  display: block;
+  color: #27807f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.hvco-header h1 {
+  margin: 10px 0 12px;
+  color: #0b2a2a;
+  font-size: clamp(1.75rem, 8vw, 3.25rem);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.hvco-subtitle {
+  max-width: 610px;
+  margin: 0;
+  color: #385b5a;
+  font-size: 1rem;
+  line-height: 1.65;
+}
+
+.hvco-steps {
+  display: grid;
+  gap: 13px;
+}
+
+.hvco-step {
+  display: grid;
+  grid-template-columns: 39px minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px 15px;
+  border: 1px solid #d5e9e7;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgb(11 42 42 / 4%);
+}
+
+.hvco-step-number {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 12px;
+  background: #e4f2f0;
+  color: #155655;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.hvco-step h2 {
+  margin: 5px 0 8px;
+  color: #0b2a2a;
+  font-size: 1.08rem;
+  line-height: 1.4;
+}
+
+.hvco-step p {
+  margin: 0;
+  color: #385b5a;
+  font-size: 0.94rem;
+  line-height: 1.7;
+}
+
+.hvco-brainstorm {
+  margin-top: 21px;
+  padding-top: 17px;
+  border-top: 1px solid #d5e9e7;
+}
+
+.hvco-brainstorm h3,
+.hvco-question h3,
+.hvco-question-complete h3 {
+  margin: 0 0 6px;
+  color: #0b2a2a;
+  font-size: 1.08rem;
+}
+
+.hvco-brainstorm > p {
+  margin-bottom: 12px;
+  font-size: 0.85rem;
+}
+
+.hvco-question-progress {
+  margin: 0 0 8px;
+  color: #27807f;
+  font-size: 0.73rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hvco-question h3 {
+  line-height: 1.5;
+}
+
+.hvco-equation {
+  margin: 8px 0 13px !important;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  background: #f2faf9;
+  color: #0b2a2a !important;
+  font-size: 0.86rem !important;
+  font-weight: 700;
+}
+
+.hvco-options {
+  display: grid;
+  gap: 8px;
+  margin-top: 13px;
+}
+
+.hvco-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid #d5e9e7;
+  border-radius: 11px;
+  background: #fff;
+  color: #193b3a;
+  font: inherit;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.hvco-option:focus-visible,
+.hvco-button:focus-visible {
+  outline: 3px solid #eeBF92;
+  outline-offset: 3px;
+}
+
+.hvco-option-letter {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border-radius: 8px;
+  background: #e4f2f0;
+  color: #155655;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.hvco-option.is-correct {
+  border-color: #27807f;
+  background: #eff8f6;
+}
+
+.hvco-option.is-correct .hvco-option-letter {
+  background: #155655;
+  color: #fff;
+}
+
+.hvco-option.is-incorrect {
+  border-color: #d7a29a;
+  background: #fff6f4;
+}
+
+.hvco-option:disabled {
+  cursor: default;
+}
+
+.hvco-answer-feedback {
+  margin: 10px 0 0 !important;
+  color: #155655 !important;
+  font-size: 0.86rem !important;
+  font-weight: 700;
+}
+
+.hvco-next-question {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border: 0;
+  border-radius: 10px;
+  background: #155655;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hvco-next-question[hidden] {
+  display: none;
+}
+
+.hvco-disclaimer {
+  margin-top: 13px !important;
+  color: #607978 !important;
+  font-size: 0.76rem !important;
+  line-height: 1.6 !important;
+}
+
+.hvco-bottom {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 20px;
+  padding: 20px 17px;
+  border-radius: 17px;
+  background: #0b2a2a;
+  color: #fff;
+}
+
+.hvco-bottom p,
+.hvco-question-complete p {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.hvco-button {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #27807f;
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+
+.hvco-button:hover {
+  background: #155655;
+}
+
+.hvco-bottom .hvco-button {
+  background: #eeBF92;
+  color: #0b2a2a;
+}
+
+.hvco-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 24px;
+  color: #607978;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.hvco-footer .hvco-logo {
+  width: 27px;
+  height: 27px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.hvco-sticky-cta {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #d5e9e7;
+  background: rgb(242 250 249 / 96%);
+  backdrop-filter: blur(12px);
+}
+
+.hvco-sticky-cta .hvco-button {
+  width: min(100%, 460px);
+}
+
+@media (min-width: 700px) {
+  .hvco-page {
+    padding: 32px 24px 48px;
+  }
+
+  .hvco-header {
+    padding-top: 12px;
+    padding-bottom: 34px;
+  }
+
+  .hvco-step {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 16px;
+    padding: 22px;
+  }
+
+  .hvco-step-number {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+
+  .hvco-step h2 {
+    font-size: 1.2rem;
+  }
+
+  .hvco-bottom {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    width: min(100%, 760px);
+    padding: 22px;
+  }
+
+  .hvco-sticky-cta {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hvco-page *,
+  .hvco-page *::before,
+  .hvco-page *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,323 @@
+.admin-wrap .hvco-admin {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-wrap .hvco-admin-heading,
+.admin-wrap .hvco-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.admin-wrap .hvco-admin-heading h1 {
+  margin: 3px 0 5px;
+  color: var(--color-text-strong);
+  font-size: 1.3rem;
+}
+
+.admin-wrap .hvco-admin-heading p,
+.admin-wrap .hvco-section-heading p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.admin-wrap .hvco-admin-kicker {
+  color: var(--color-primary);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.admin-wrap .hvco-admin-card h2 {
+  margin-bottom: 12px;
+}
+
+.admin-wrap .hvco-controls {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-wrap .hvco-controls label,
+.admin-wrap .hvco-manual-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-wrap .hvco-controls input,
+.admin-wrap .hvco-controls select,
+.admin-wrap .hvco-manual-form input {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.admin-wrap .hvco-controls select {
+  min-width: 130px;
+}
+
+.admin-wrap .hvco-status {
+  margin: 12px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.admin-wrap .hvco-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-wrap .hvco-metric,
+.admin-wrap .hvco-pace-card {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: 11px;
+  background: var(--color-surface-2);
+}
+
+.admin-wrap .hvco-metric > span,
+.admin-wrap .hvco-pace-card > span {
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.admin-wrap .hvco-metric strong,
+.admin-wrap .hvco-pace-card strong {
+  color: var(--color-text-strong);
+  font-size: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-wrap .hvco-metric small,
+.admin-wrap .hvco-pace-card small {
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+
+.admin-wrap .hvco-funnel {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.admin-wrap .hvco-funnel-stage {
+  display: grid;
+  gap: 3px;
+  padding: 10px;
+  border-left: 3px solid var(--color-primary);
+  border-radius: 7px;
+  background: var(--color-surface-2);
+}
+
+.admin-wrap .hvco-funnel-stage span {
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.admin-wrap .hvco-funnel-stage strong {
+  color: var(--color-text-strong);
+  font-size: 1rem;
+}
+
+.admin-wrap .hvco-funnel-stage small {
+  color: var(--color-text-muted);
+  font-size: 9px;
+}
+
+.admin-wrap .hvco-graph {
+  width: 100%;
+  min-height: 190px;
+  overflow-x: auto;
+}
+
+.admin-wrap .hvco-graph-svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+}
+
+.admin-wrap .hvco-graph-gridline {
+  stroke: var(--color-border);
+  stroke-width: 1;
+}
+
+.admin-wrap .hvco-graph-tick,
+.admin-wrap .hvco-graph-day {
+  fill: var(--color-text-muted);
+  font-family: var(--font-ui, system-ui, sans-serif);
+  font-size: 12px;
+}
+
+.admin-wrap .hvco-graph-day {
+  font-size: 10px;
+}
+
+.admin-wrap .hvco-graph-line {
+  fill: none;
+  stroke: var(--color-primary);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.admin-wrap .hvco-graph-line-2 {
+  stroke: var(--color-primary-deep);
+  stroke-dasharray: 9 6;
+}
+
+.admin-wrap .hvco-graph-point {
+  fill: var(--color-primary);
+  stroke: var(--color-surface);
+  stroke-width: 3;
+}
+
+.admin-wrap .hvco-graph-point-2 {
+  fill: var(--color-primary-deep);
+}
+
+.admin-wrap .hvco-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.admin-wrap .hvco-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-wrap .hvco-legend-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+.admin-wrap .hvco-legend-dot-secondary {
+  background: var(--color-primary-deep);
+}
+
+.admin-wrap .hvco-two-column {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-wrap .hvco-two-column h3 {
+  margin: 0 0 9px;
+  color: var(--color-text-strong);
+  font-size: 13px;
+}
+
+.admin-wrap .hvco-table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.admin-wrap .hvco-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.admin-wrap .hvco-table th,
+.admin-wrap .hvco-table td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-wrap .hvco-table th {
+  color: var(--color-text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.admin-wrap .hvco-table td {
+  color: var(--color-text);
+}
+
+.admin-wrap .hvco-empty {
+  margin: 0;
+  padding: 12px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.admin-wrap .hvco-pace-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-wrap .hvco-progress-track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--color-border);
+}
+
+.admin-wrap .hvco-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+}
+
+.admin-wrap .hvco-campaign-detail {
+  margin-top: 18px;
+}
+
+.admin-wrap .hvco-manual-form {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.admin-wrap .hvco-manual-form label {
+  min-width: min(100%, 180px);
+  flex: 1 1 180px;
+}
+
+@media (min-width: 740px) {
+  .admin-wrap .hvco-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .admin-wrap .hvco-funnel {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .admin-wrap .hvco-two-column {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

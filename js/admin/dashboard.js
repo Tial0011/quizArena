@@ -128,6 +128,13 @@ export function renderAdminDashboard() {
           Community
         </button>
 
+        <button
+          class="tab-btn ${activeTab === "hvco" ? "active" : ""}"
+          data-tab="hvco"
+        >
+          HVCO
+        </button>
+
       </nav>
 
       <main id="adminContent"></main>
@@ -412,6 +419,12 @@ async function renderTabContent() {
       friendGroupDataById = new Map();
       await renderCommunity(content);
       break;
+
+    case "hvco": {
+      const { renderHvcoDashboard } = await import("./hvco.js");
+      await renderHvcoDashboard(content);
+      break;
+    }
   }
   } finally {
     setAdminLoading(false);

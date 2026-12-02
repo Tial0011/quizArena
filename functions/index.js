@@ -4,6 +4,7 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const fetch = require("node-fetch");
+const crypto = require("node:crypto");
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -458,6 +459,7 @@ exports.verifyFlutterwavePurchase = onCall(
         .where("userId", "==", userId)
         .where("status", "==", "paid"),
     );
+    const isFirstPurchase = ownedSnap.empty;
     const owned = new Set(ownedSnap.docs.map((d) => d.data().quizId));
     const toGrant = quizzes.filter((q) => !owned.has(q.id));
 
@@ -518,6 +520,7 @@ exports.verifyFlutterwavePurchase = onCall(
       amountSettled: tx.amount_settled ?? null,
       flutterwaveFee: tx.app_fee ?? null,
       paymentType: tx.payment_type ?? null,
+      isFirstPurchase,
       processedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
 
@@ -1073,5 +1076,209 @@ exports.recordWeeklyChallengeWinners = onSchedule(
       totalPrizeNaira: winners.reduce((sum, winner) => sum + winner.prizeNaira, 0),
       recordedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
+  },
+);
+
+const HVCO_SOURCES = new Set(["class", "main", "tiktok", "linkedin", "status", "direct"]);
+const HVCO_EVENT_TYPES = new Set([
+  "page_view",
+  "scroll_depth",
+  "step_reached",
+  "question_attempt",
+  "cta_click",
+  "time_on_page",
+  "bottom_reached",
+]);
+
+function hvcoDayKey(date) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function hvcoHash(value) {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function setHvcoPath(target, path, value) {
+  let current = target;
+  path.slice(0, -1).forEach((part) => {
+    if (!current[part]) current[part] = {};
+    current = current[part];
+  });
+  current[path[path.length - 1]] = value;
+}
+
+function incrementHvcoPath(target, path, amount = 1) {
+  setHvcoPath(target, path, admin.firestore.FieldValue.increment(amount));
+}
+
+exports.aggregateHvcoEvent = onDocumentCreated(
+  "hvco_events/{eventId}",
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
+    const data = snapshot.data();
+    const source = HVCO_SOURCES.has(data.src) ? data.src : "direct";
+    const groupName = typeof data.g === "string" ? data.g.trim().slice(0, 80) : "";
+    const createdAt = data.createdAt?.toDate?.();
+
+    if (
+      !HVCO_EVENT_TYPES.has(data.eventType) ||
+      typeof data.sessionId !== "string" ||
+      typeof data.pageViewId !== "string" ||
+      !createdAt
+    ) {
+      console.warn("Skipping malformed HVCO event:", snapshot.id);
+      return;
+    }
+
+    const day = hvcoDayKey(createdAt);
+    const sessionHash = hvcoHash(data.sessionId);
+    const pageViewHash = hvcoHash(data.pageViewId);
+    const groupKey = groupName ? hvcoHash(groupName).slice(0, 32) : "";
+    const eventRef = db.collection("hvco_processed_events").doc(snapshot.id);
+    const visitorRef = db.collection("hvco_visitors").doc(`${day}_${sessionHash}`);
+    const statsRef = db.collection("hvco_stats").doc(day);
+    const pageViewRef = db.collection("hvco_page_views").doc(`${day}_${pageViewHash}`);
+    const configRef = db.collection("hvco_config").doc("settings");
+
+    await db.runTransaction(async (transaction) => {
+      const needsPageView = data.eventType === "page_view" || data.eventType === "scroll_depth";
+      const [processedSnap, visitorSnap, pageViewSnap, configSnap] = await Promise.all([
+        transaction.get(eventRef),
+        transaction.get(visitorRef),
+        needsPageView ? transaction.get(pageViewRef) : Promise.resolve(null),
+        data.eventType === "page_view" ? transaction.get(configRef) : Promise.resolve(null),
+      ]);
+      if (processedSnap.exists) return;
+
+      const visitor = visitorSnap.exists ? visitorSnap.data() : {};
+      const sourceKeys = new Set(visitor.sourceKeys || []);
+      const groupKeys = new Set(visitor.groupKeys || []);
+      const funnelSteps = new Set(visitor.funnelSteps || []);
+      const ctaSources = new Set(visitor.ctaSources || []);
+      const ctaGroups = new Set(visitor.ctaGroups || []);
+      const updates = {};
+
+      incrementHvcoPath(updates, ["eventCounts", data.eventType]);
+      incrementHvcoPath(updates, ["sources", source, "events"]);
+      if (groupKey) {
+        setHvcoPath(updates, ["groups", groupKey, "name"], groupName);
+        incrementHvcoPath(updates, ["groups", groupKey, "events"]);
+      }
+
+      if (!sourceKeys.has(source)) {
+        sourceKeys.add(source);
+        incrementHvcoPath(updates, ["sources", source, "visitors"]);
+      }
+      if (groupKey && !groupKeys.has(groupKey)) {
+        groupKeys.add(groupKey);
+        incrementHvcoPath(updates, ["groups", groupKey, "visitors"]);
+      }
+
+      if (data.eventType === "page_view") {
+        incrementHvcoPath(updates, ["pageViews"]);
+        incrementHvcoPath(updates, ["sources", source, "pageViews"]);
+        if (groupKey) incrementHvcoPath(updates, ["groups", groupKey, "pageViews"]);
+        if (!visitor.countedUnique) {
+          incrementHvcoPath(updates, ["uniqueVisitors"]);
+        }
+        transaction.set(
+          pageViewRef,
+          {
+            maxScrollDepth: pageViewSnap?.exists
+              ? pageViewSnap.data().maxScrollDepth || 0
+              : 0,
+          },
+          { merge: true },
+        );
+
+        const firstPageViewDate = configSnap?.data()?.firstPageViewDate;
+        if (!firstPageViewDate || day < firstPageViewDate) {
+          transaction.set(configRef, { firstPageViewDate: day }, { merge: true });
+        }
+      }
+
+      if (data.eventType === "step_reached" && Number.isInteger(data.step) && data.step >= 1 && data.step <= 5) {
+        if (!funnelSteps.has(data.step)) {
+          funnelSteps.add(data.step);
+          incrementHvcoPath(updates, ["funnel", `step${data.step}`]);
+        }
+      }
+      if (data.eventType === "bottom_reached" && !visitor.reachedBottom) {
+        incrementHvcoPath(updates, ["funnel", "bottom"]);
+      }
+
+      if (data.eventType === "cta_click") {
+        incrementHvcoPath(updates, ["ctaClicks"]);
+        incrementHvcoPath(updates, ["sources", source, "ctaClicks"]);
+        if (groupKey) incrementHvcoPath(updates, ["groups", groupKey, "ctaClicks"]);
+        if (!visitor.clickedCta) incrementHvcoPath(updates, ["funnel", "ctaVisitors"]);
+        if (!ctaSources.has(source)) {
+          ctaSources.add(source);
+          incrementHvcoPath(updates, ["sources", source, "ctaVisitors"]);
+        }
+        if (groupKey && !ctaGroups.has(groupKey)) {
+          ctaGroups.add(groupKey);
+          incrementHvcoPath(updates, ["groups", groupKey, "ctaVisitors"]);
+        }
+      }
+
+      if (data.eventType === "time_on_page" && Number.isInteger(data.seconds)) {
+        incrementHvcoPath(updates, ["timeOnPageSeconds"], data.seconds);
+        incrementHvcoPath(updates, ["timeOnPageEvents"]);
+      }
+
+      if (data.eventType === "scroll_depth" && Number.isInteger(data.depth)) {
+        const previousDepth = pageViewSnap?.exists
+          ? pageViewSnap.data().maxScrollDepth || 0
+          : 0;
+        if (data.depth > previousDepth) {
+          incrementHvcoPath(updates, ["scrollDepthTotal"], data.depth - previousDepth);
+          transaction.set(pageViewRef, { maxScrollDepth: data.depth }, { merge: true });
+        }
+      }
+
+      if (
+        data.eventType === "question_attempt" &&
+        ["q1", "q2", "q3"].includes(data.questionId) &&
+        ["A", "B", "C", "D"].includes(data.option) &&
+        typeof data.correct === "boolean"
+      ) {
+        incrementHvcoPath(updates, ["questions", data.questionId, "attempts"]);
+        incrementHvcoPath(updates, ["questions", data.questionId, "options", data.option]);
+        if (data.correct) incrementHvcoPath(updates, ["questions", data.questionId, "correct"]);
+      }
+
+      transaction.create(eventRef, { processedAt: admin.firestore.FieldValue.serverTimestamp() });
+      transaction.set(
+        visitorRef,
+        {
+          countedUnique: visitor.countedUnique || data.eventType === "page_view",
+          reachedBottom: visitor.reachedBottom || data.eventType === "bottom_reached",
+          clickedCta: visitor.clickedCta || data.eventType === "cta_click",
+          sourceKeys: [...sourceKeys],
+          groupKeys: [...groupKeys],
+          funnelSteps: [...funnelSteps],
+          ctaSources: [...ctaSources],
+          ctaGroups: [...ctaGroups],
+        },
+        { merge: true },
+      );
+      transaction.set(
+        statsRef,
+        {
+          ...updates,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    });
   },
 );

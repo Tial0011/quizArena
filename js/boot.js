@@ -14,30 +14,47 @@
         shows the sign-in page (see whenGateDone in main.js)
 ========================================================= */
 import { initTheme } from "./theme.js";
-import { initDesktopMode } from "./utils/desktopMode.js";
-import { installToastAlert } from "./ui/toast.js";
-import { registerServiceWorker, initConnectivityBanner } from "./pwa.js";
-import { mountWelcomeGateIfNeeded } from "./ui/welcomeGate.js";
 
 initTheme();
-initDesktopMode();
-installToastAlert();
-registerServiceWorker();
-initConnectivityBanner();
 
-mountWelcomeGateIfNeeded();
-// The gate covers the boot loader, so it can go.
-if (document.getElementById("welcomeGate")) {
-  document.getElementById("bootLoader")?.remove();
+const isComebackRoute = window.location.pathname.replace(/\/+$/, "") === "/comeback";
+
+if (isComebackRoute) {
+  import("./comeback.js")
+    .then(({ renderComebackPage }) => renderComebackPage())
+    .catch((err) => {
+      console.error("Comeback page failed to start:", err);
+      showStartupError();
+    });
+} else {
+  Promise.all([
+    import("./utils/desktopMode.js"),
+    import("./ui/toast.js"),
+    import("./pwa.js"),
+    import("./ui/welcomeGate.js"),
+  ]).then(([desktopMode, toast, pwa, welcomeGate]) => {
+    desktopMode.initDesktopMode();
+    toast.installToastAlert();
+    pwa.registerServiceWorker();
+    pwa.initConnectivityBanner();
+
+    welcomeGate.mountWelcomeGateIfNeeded();
+    if (document.getElementById("welcomeGate")) {
+      document.getElementById("bootLoader")?.remove();
+    }
+
+    import("./main.js").catch((err) => {
+      console.error("App failed to start:", err);
+      const loader = document.getElementById("bootLoader");
+      if (loader) loader.remove();
+      if (!document.getElementById("welcomeGate")) showStartupError();
+    });
+  }).catch((err) => {
+    console.error("App failed to start:", err);
+    document.getElementById("bootLoader")?.remove();
+    showStartupError();
+  });
 }
-
-import("./main.js").catch((err) => {
-  // e.g. first visit on a dead connection: the SDK can't load.
-  console.error("App failed to start:", err);
-  const loader = document.getElementById("bootLoader");
-  if (loader) loader.remove();
-  if (!document.getElementById("welcomeGate")) showStartupError();
-});
 
 function showStartupError() {
   const app = document.getElementById("app");
@@ -46,8 +63,8 @@ function showStartupError() {
     <div style="min-height:100dvh;display:grid;place-items:center;padding:24px;text-align:center;background:#061616;color:#f1f9f8;font-family:var(--font-ui,system-ui,sans-serif)">
       <div>
         <h1 style="font-size:1.5rem;margin-bottom:8px">Can't reach Quiz Arena</h1>
-        <p style="opacity:.8;margin-bottom:20px">Check your connection and try again.</p>
-        <button onclick="location.reload()" style="font:inherit;font-weight:700;padding:14px 22px;border:0;border-radius:14px;background:#27807f;color:#fff">Try again</button>
+        <p style="opacity:.8;margin-bottom:20px">Check your connection, then try opening the page again.</p>
+        <a href="/" style="display:inline-block;font:inherit;font-weight:700;padding:14px 22px;border-radius:14px;background:#27807f;color:#fff;text-decoration:none">Go to Quiz Arena</a>
       </div>
     </div>`;
 }
