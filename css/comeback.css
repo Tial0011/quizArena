@@ -14,39 +14,74 @@
 .hvco-steps,
 .hvco-bottom,
 .hvco-footer {
-  width: min(100%, 760px);
+  width: min(100%, 860px);
   margin-inline: auto;
 }
 
 .hvco-header {
-  padding: 8px 0 28px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 22px;
+  padding: 17px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 90% 5%, rgb(72 168 160 / 30%), transparent 36%),
+    linear-gradient(145deg, #0b2a2a 0%, #155655 62%, #1c6b67 100%);
+  box-shadow: 0 18px 42px rgb(11 42 42 / 14%);
 }
 
 .hvco-brand {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  margin-bottom: 30px;
-  color: #0b2a2a;
+  margin-bottom: 25px;
+  color: #fff;
   font-size: 15px;
   font-weight: 800;
   text-decoration: none;
 }
 
 .hvco-logo {
-  display: inline-grid;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 12px;
-  background: #155655;
-  color: #fff;
-  font-size: 15px;
-  font-weight: 800;
-  letter-spacing: -0.06em;
+  display: block;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 14px;
+  object-fit: cover;
+  background: #0b2a2a;
 }
 
-.hvco-kicker,
+.hvco-hero-copy {
+  max-width: 700px;
+}
+
+.hvco-kicker {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 5px 10px;
+  border: 1px solid rgb(217 244 239 / 24%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.hvco-kicker strong {
+  margin-inline: 3px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #eeBF92;
+  color: #0b2a2a;
+  font-size: 0.72rem;
+}
+
 .hvco-step-label {
   display: block;
   color: #27807f;
@@ -57,55 +92,129 @@
 }
 
 .hvco-header h1 {
-  margin: 10px 0 12px;
-  color: #0b2a2a;
-  font-size: clamp(1.75rem, 8vw, 3.25rem);
+  max-width: 660px;
+  margin: 16px 0 8px;
+  color: #fff;
+  font-size: clamp(2rem, 8vw, 3.55rem);
   font-weight: 800;
-  letter-spacing: -0.045em;
-  line-height: 1.08;
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+}
+
+.hvco-hero-hook {
+  display: block;
+  margin: 14px 0 0;
+  color: #f5d6b8;
+  font-size: clamp(1.05rem, 3.8vw, 1.35rem);
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+
+.hvco-hero-hook strong {
+  color: #fff;
 }
 
 .hvco-subtitle {
-  max-width: 610px;
+  max-width: 650px;
   margin: 0;
-  color: #385b5a;
-  font-size: 1rem;
+  color: #e1efed;
+  font-size: 0.94rem;
   line-height: 1.65;
+}
+
+.hvco-value-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.hvco-value-list span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid rgb(223 244 241 / 18%);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 7%);
+  color: #f6fbfa;
+  font-size: 0.81rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.hvco-value-list b {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  flex: 0 0 25px;
+  place-items: center;
+  border-radius: 8px;
+  background: #eeBF92;
+  color: #0b2a2a;
+  font-size: 0.65rem;
+}
+
+.hvco-hero-prompt {
+  margin: 16px 0 0;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .hvco-steps {
   display: grid;
-  gap: 13px;
+  gap: 14px;
 }
 
 .hvco-step {
   display: grid;
-  grid-template-columns: 39px minmax(0, 1fr);
-  gap: 12px;
-  padding: 18px 15px;
+  grid-template-columns: 35px minmax(0, 1fr);
+  gap: 10px;
+  padding: 17px 13px;
   border: 1px solid #d5e9e7;
-  border-radius: 17px;
+  border-radius: 18px;
   background: #fff;
-  box-shadow: 0 5px 18px rgb(11 42 42 / 4%);
+  box-shadow: 0 8px 24px rgb(11 42 42 / 5%);
+}
+
+.hvco-step-rail {
+  position: relative;
+}
+
+.hvco-step:not(:last-child) .hvco-step-rail::after {
+  position: absolute;
+  top: 43px;
+  bottom: -31px;
+  left: 16px;
+  width: 2px;
+  background: #cfe5e2;
+  content: "";
 }
 
 .hvco-step-number {
   display: grid;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  border-radius: 12px;
-  background: #e4f2f0;
+  border: 1px solid #bfdfda;
+  border-radius: 11px;
+  background: #e8f5f2;
   color: #155655;
-  font-size: 16px;
+  font-size: 0.73rem;
   font-weight: 800;
 }
 
+.hvco-step-content {
+  min-width: 0;
+}
+
 .hvco-step h2 {
-  margin: 5px 0 8px;
+  margin: 5px 0 12px;
   color: #0b2a2a;
-  font-size: 1.08rem;
-  line-height: 1.4;
+  font-size: 1.06rem;
+  letter-spacing: -0.02em;
+  line-height: 1.38;
 }
 
 .hvco-step p {
@@ -115,15 +224,39 @@
   line-height: 1.7;
 }
 
+.hvco-step-action {
+  padding: 12px;
+  border-left: 3px solid #27807f;
+  border-radius: 0 11px 11px 0;
+  background: #f2faf9;
+}
+
+.hvco-step-action > span {
+  display: block;
+  margin-bottom: 4px;
+  color: #155655;
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hvco-step-action p {
+  color: #244947;
+  font-size: 0.88rem;
+}
+
 .hvco-brainstorm {
   margin-top: 21px;
-  padding-top: 17px;
+  padding: 16px;
   border-top: 1px solid #d5e9e7;
+  border-radius: 13px;
+  background: #f8fcfb;
 }
 
 .hvco-brainstorm h3,
 .hvco-question h3,
-.hvco-question-complete h3 {
+.hvco-completion h3 {
   margin: 0 0 6px;
   color: #0b2a2a;
   font-size: 1.08rem;
@@ -141,6 +274,13 @@
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.hvco-question {
+  padding: 13px;
+  border: 1px solid #d5e9e7;
+  border-radius: 13px;
+  background: #fff;
 }
 
 .hvco-question h3 {
@@ -244,9 +384,12 @@
 }
 
 .hvco-disclaimer {
-  margin-top: 13px !important;
+  margin-top: 15px !important;
+  padding: 11px 12px;
+  border-radius: 11px;
+  background: #f7faf8;
   color: #607978 !important;
-  font-size: 0.76rem !important;
+  font-size: 0.73rem !important;
   line-height: 1.6 !important;
 }
 
@@ -254,15 +397,17 @@
   display: grid;
   justify-items: start;
   gap: 12px;
-  margin-top: 20px;
+  margin-top: 18px;
   padding: 20px 17px;
-  border-radius: 17px;
-  background: #0b2a2a;
+  border: 1px solid #1d6662;
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 90% 0%, rgb(72 168 160 / 22%), transparent 42%),
+    #0b2a2a;
   color: #fff;
 }
 
-.hvco-bottom p,
-.hvco-question-complete p {
+.hvco-bottom p {
   margin: 0;
   font-size: 1rem;
   font-weight: 700;
@@ -297,6 +442,50 @@
   color: #0b2a2a;
 }
 
+.hvco-completion {
+  display: grid;
+  gap: 11px;
+}
+
+.hvco-completion-label {
+  width: fit-content;
+  padding: 6px 9px;
+  border-radius: 999px;
+  background: #e5f3f0;
+  color: #155655;
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.hvco-completion h3 {
+  margin: 0;
+  color: #0b2a2a;
+  font-size: clamp(1.12rem, 4vw, 1.45rem);
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+
+.hvco-completion blockquote {
+  margin: 0;
+  padding: 13px 14px;
+  border-left: 3px solid #eeBF92;
+  border-radius: 0 12px 12px 0;
+  background: #f2faf9;
+  color: #155655;
+  font-size: 0.93rem;
+  font-weight: 700;
+  line-height: 1.65;
+}
+
+.hvco-completion > p {
+  margin: 0;
+  color: #385b5a;
+  font-size: 0.87rem;
+  line-height: 1.55;
+}
+
 .hvco-footer {
   display: flex;
   align-items: center;
@@ -308,10 +497,9 @@
 }
 
 .hvco-footer .hvco-logo {
-  width: 27px;
-  height: 27px;
-  border-radius: 8px;
-  font-size: 11px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
 }
 
 .hvco-sticky-cta {
@@ -338,24 +526,48 @@
   }
 
   .hvco-header {
-    padding-top: 12px;
-    padding-bottom: 34px;
+    padding: 29px 34px 32px;
+    border-radius: 28px;
+  }
+
+  .hvco-value-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 9px;
+    margin-top: 23px;
+  }
+
+  .hvco-value-list span {
+    align-items: flex-start;
+    flex-direction: column;
+    min-height: 82px;
+    padding: 11px;
   }
 
   .hvco-step {
-    grid-template-columns: 48px minmax(0, 1fr);
-    gap: 16px;
-    padding: 22px;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 15px;
+    padding: 23px;
+    border-radius: 20px;
   }
 
   .hvco-step-number {
-    width: 44px;
-    height: 44px;
-    font-size: 18px;
+    width: 40px;
+    height: 40px;
+    font-size: 0.8rem;
   }
 
   .hvco-step h2 {
-    font-size: 1.2rem;
+    font-size: 1.22rem;
+  }
+
+  .hvco-step:not(:last-child) .hvco-step-rail::after {
+    top: 49px;
+    bottom: -38px;
+    left: 19px;
+  }
+
+  .hvco-step-action {
+    padding: 14px 15px;
   }
 
   .hvco-bottom {
@@ -363,6 +575,12 @@
     align-items: center;
     width: min(100%, 760px);
     padding: 22px;
+  }
+
+  .hvco-completion {
+    max-width: 660px;
+    gap: 14px;
+    padding: 5px;
   }
 
   .hvco-sticky-cta {

@@ -6,6 +6,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
 const SOURCES = new Set(["class", "main", "tiktok", "linkedin", "status"]);
+const BRAINSTORMING_GROUP_LINK =
+  "https://chat.whatsapp.com/DQqce94HICpF0IbTjnBAC1?s=cl&p=a&iam=2";
 const app = document.getElementById("app");
 
 const QUESTIONS = [
@@ -65,7 +67,7 @@ const STEPS = [
   },
   {
     problem: "I don't know how my lecturer will ask questions, and it makes my reading feel aimless.",
-    fix: "Quiz yourself. Quiz Arena has CBT-style quizzes that follow the way UNIMED lecturers set questions. Try the sample questions below, then browse the quizzes to practise the same way.",
+    fix: "Quiz yourself. Quiz Arena has a free brainstorming group where students share and work through CBT-style practice questions. Try the sample questions below, then join the group to practise with other students.",
   },
 ];
 
@@ -202,16 +204,22 @@ function renderQuestion(index, analytics) {
       renderQuestion(index + 1, analytics);
       return;
     }
-    container.innerHTML = `
-      <div class="hvco-question-complete">
-        <h3>That's all three questions.</h3>
-        <p>Want more quizzes like these? Explore quizzes on Quiz Arena.</p>
-        <a class="hvco-button" href="/" data-cta="questions">
-          Browse quizzes
+    const brainstorm = container.closest(".hvco-brainstorm");
+    if (!brainstorm) return;
+    brainstorm.innerHTML = `
+      <div class="hvco-completion" role="status">
+        <span class="hvco-completion-label">Progress made · 3 of 3</span>
+        <h3>You've put active recall into practice.</h3>
+        <blockquote>
+          “You don't need to catch up on everything today. Pick one topic, focus for ten minutes, then quiz yourself on what you remember.”
+        </blockquote>
+        <p>That’s your next move: choose one topic and give it a focused ten minutes.</p>
+        <a class="hvco-button" href="${BRAINSTORMING_GROUP_LINK}" target="_blank" rel="noopener noreferrer" data-cta="questions">
+          Join the brainstorming group
         </a>
       </div>
     `;
-    attachCtaTracking(container, analytics);
+    attachCtaTracking(brainstorm, analytics);
   });
 }
 
@@ -301,22 +309,35 @@ export function renderComebackPage() {
     <main class="hvco-page">
       <header class="hvco-header">
         <a class="hvco-brand" href="/" aria-label="Quiz Arena home">
-          <span class="hvco-logo" aria-hidden="true">QA</span>
+          <img class="hvco-logo" src="/icons/icon-192.png" width="52" height="52" alt="" />
           <span>Quiz Arena</span>
         </a>
-        <span class="hvco-kicker">A practical guide for 100L students</span>
-        <h1>5 MIND BLOWING STEPS TO YOUR 100L ACADEMIC COMEBACK REVEALED, EVEN IF YOU SLEPT THROUGH CLASS (NO. 3 WILL SHOCK YOU TO SLEEP)</h1>
-        <p class="hvco-subtitle">A step-by-step guide for 100L students who missed lectures, don't understand their lecturers, or feel behind. Quick enough to read between lectures.</p>
+        <div class="hvco-hero-copy">
+          <span class="hvco-kicker">A <strong>FREE</strong> practical guide for UNIMED 100L students</span>
+          <h1>5 shocking steps to your 100L academic comeback<span class="hvco-hero-hook">Even if you slept through class. <strong>(Step 3 might change how you study.)</strong></span></h1>
+          <p class="hvco-subtitle">A step-by-step guide for 100L students who missed lectures, don't understand their lecturers, or feel behind. Quick enough to read between lectures.</p>
+          <div class="hvco-value-list" aria-label="What you'll get from this guide">
+            <span><b aria-hidden="true">01</b> A manageable catch-up plan</span>
+            <span><b aria-hidden="true">02</b> A way to make topics click</span>
+            <span><b aria-hidden="true">03</b> Practice that checks what you know</span>
+          </div>
+          <p class="hvco-hero-prompt">You don't have to fix everything today. Start with one step.</p>
+        </div>
       </header>
 
       <section class="hvco-steps" aria-label="Five steps to an academic comeback">
         ${STEPS.map((step, index) => `
           <article class="hvco-step" data-step="${index + 1}">
-            <div class="hvco-step-number" aria-hidden="true">${index + 1}</div>
-            <div>
+            <div class="hvco-step-rail">
+              <div class="hvco-step-number" aria-hidden="true">${String(index + 1).padStart(2, "0")}</div>
+            </div>
+            <div class="hvco-step-content">
               <span class="hvco-step-label">Step ${index + 1}</span>
               <h2>${step.problem}</h2>
-              <p>${step.fix}</p>
+              <div class="hvco-step-action">
+                <span>Your next move</span>
+                <p>${step.fix}</p>
+              </div>
               ${index === 4 ? `
                 <section class="hvco-brainstorm" aria-labelledby="hvcoBrainstormTitle">
                   <h3 id="hvcoBrainstormTitle">Brainstorm these first</h3>
@@ -330,17 +351,17 @@ export function renderComebackPage() {
         `).join("")}
       </section>
 
-      <section id="hvcoBottom" class="hvco-bottom" aria-label="Browse Quiz Arena quizzes">
-        <p>Want more quizzes like these? Browse Quiz Arena quizzes.</p>
-        <a class="hvco-button" href="/" data-cta="main">
-          Browse quizzes
+      <section id="hvcoBottom" class="hvco-bottom" aria-label="Join the brainstorming group">
+        <p>Want to work through more CBT-style questions with other students? Join the free brainstorming group.</p>
+        <a class="hvco-button" href="${BRAINSTORMING_GROUP_LINK}" target="_blank" rel="noopener noreferrer" data-cta="main">
+          Join the brainstorming group
         </a>
       </section>
-      <footer class="hvco-footer"><span class="hvco-logo" aria-hidden="true">QA</span><span>Quiz Arena</span></footer>
+      <footer class="hvco-footer"><img class="hvco-logo" src="/icons/icon-192.png" width="34" height="34" alt="" /><span>Quiz Arena</span></footer>
     </main>
     <div class="hvco-sticky-cta">
-      <a class="hvco-button" href="/" data-cta="sticky">
-        Browse quizzes
+      <a class="hvco-button" href="${BRAINSTORMING_GROUP_LINK}" target="_blank" rel="noopener noreferrer" data-cta="sticky">
+        Join the brainstorming group
       </a>
     </div>
   `;
