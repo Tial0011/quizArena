@@ -211,8 +211,13 @@ function fillSources(root, stats) {
   const sourceNames = ["class", "main", "tiktok", "linkedin", "status", "direct"];
   const rows = sourceNames.map((source) => {
     const record = sources[source] || {};
+    const sourceLabel = source === "main"
+      ? "WhatsApp"
+      : source === "direct"
+        ? "Direct / no src"
+        : source;
     return [
-      escapeHtml(source === "direct" ? "Direct / no src" : source),
+      escapeHtml(sourceLabel),
       formatNumber(record.visitors),
       formatNumber(record.pageViews),
       formatNumber(record.ctaClicks),
