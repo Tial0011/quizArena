@@ -13,6 +13,7 @@ const app = document.getElementById("app");
 const QUESTIONS = [
   {
     id: "q1",
+    timeLimitSeconds: 7,
     prompt: 'The idiom "to be in hot water" means:',
     options: [
       ["A", "to be taking a bath"],
@@ -24,6 +25,7 @@ const QUESTIONS = [
   },
   {
     id: "q2",
+    timeLimitSeconds: 10,
     prompt: "Which of these is not a type of RNA that participates in cellular activities?",
     options: [
       ["A", "rRNA"],
@@ -35,6 +37,7 @@ const QUESTIONS = [
   },
   {
     id: "q3",
+    timeLimitSeconds: 20,
     prompt: "Balance the equation:",
     equation:
       "K₄Fe(CN)₆ + H₂SO₄ + H₂O → K₂SO₄ + FeSO₄ + (NH₄)₂SO₄ + CO",
@@ -161,6 +164,18 @@ function renderQuestion(index, analytics) {
     .join("");
 
   container.innerHTML = `
+    <div class="hvco-question-timer" role="timer" aria-label="Time remaining">
+      <div class="hvco-question-timer-heading">
+        <span>Time remaining</span>
+        <strong class="hvco-question-timer-value">${question.timeLimitSeconds}s</strong>
+      </div>
+      <div class="hvco-question-timer-track" role="progressbar"
+        aria-label="Question time remaining" aria-valuemin="0"
+        aria-valuemax="${question.timeLimitSeconds}"
+        aria-valuenow="${question.timeLimitSeconds}">
+        <span></span>
+      </div>
+    </div>
     <div class="hvco-question-progress">Question ${index + 1} of ${QUESTIONS.length}</div>
     <h3>${question.prompt}</h3>
     ${question.equation ? `<p class="hvco-equation">${question.equation}</p>` : ""}
@@ -172,30 +187,66 @@ function renderQuestion(index, analytics) {
   `;
 
   let answered = false;
-  container.querySelectorAll(".hvco-option").forEach((button) => {
-    button.addEventListener("click", () => {
-      if (answered) return;
-      answered = true;
-      const picked = button.dataset.option;
-      const correct = picked === question.answer;
-      const feedback = container.querySelector(".hvco-answer-feedback");
-      container.querySelectorAll(".hvco-option").forEach((option) => {
-        option.disabled = true;
-        if (option.dataset.option === question.answer) {
-          option.classList.add("is-correct");
-        }
-      });
-      if (!correct) button.classList.add("is-incorrect");
-      button.setAttribute("aria-pressed", "true");
+  const timer = container.querySelector(".hvco-question-timer");
+  const timerValue = timer.querySelector(".hvco-question-timer-value");
+  const timerTrack = timer.querySelector(".hvco-question-timer-track");
+  const timerFill = timerTrack.querySelector("span");
+  const timerDeadline = Date.now() + question.timeLimitSeconds * 1000;
+  let secondsRemaining = question.timeLimitSeconds;
+
+  const finishQuestion = (pickedOption = null) => {
+    if (answered) return;
+    answered = true;
+    clearInterval(timerInterval);
+
+    container.querySelectorAll(".hvco-option").forEach((option) => {
+      option.disabled = true;
+      if (option.dataset.option === question.answer) {
+        option.classList.add("is-correct");
+      }
+    });
+
+    const feedback = container.querySelector(".hvco-answer-feedback");
+    if (pickedOption) {
+      const correct = pickedOption === question.answer;
+      const pickedButton = container.querySelector(`[data-option="${pickedOption}"]`);
+      if (!correct) pickedButton.classList.add("is-incorrect");
+      pickedButton.setAttribute("aria-pressed", "true");
       feedback.textContent = correct
         ? "Correct — nice work."
         : `Not quite. The correct answer is ${question.answer}.`;
       analytics.log("question_attempt", {
         questionId: question.id,
-        option: picked,
+        option: pickedOption,
         correct,
       });
-      container.querySelector(".hvco-next-question").hidden = false;
+    } else {
+      feedback.textContent = `Time's up. The correct answer is ${question.answer}.`;
+    }
+
+    timer.classList.add("is-complete");
+    container.querySelector(".hvco-next-question").hidden = false;
+  };
+
+  const updateTimer = () => {
+    const nextSeconds = Math.max(
+      0,
+      Math.ceil((timerDeadline - Date.now()) / 1000),
+    );
+    if (nextSeconds !== secondsRemaining) {
+      secondsRemaining = nextSeconds;
+      timerValue.textContent = `${nextSeconds}s`;
+      timerTrack.setAttribute("aria-valuenow", String(nextSeconds));
+      timerFill.style.width = `${(nextSeconds / question.timeLimitSeconds) * 100}%`;
+      timer.classList.toggle("is-low", nextSeconds <= 3 && nextSeconds > 0);
+    }
+    if (nextSeconds === 0) finishQuestion();
+  };
+  const timerInterval = setInterval(updateTimer, 200);
+
+  container.querySelectorAll(".hvco-option").forEach((button) => {
+    button.addEventListener("click", () => {
+      finishQuestion(button.dataset.option);
     });
   });
 
@@ -344,7 +395,7 @@ export function renderComebackPage() {
                   <p>Choose an answer to see how you did.</p>
                   <div id="hvcoQuestion" class="hvco-question"></div>
                 </section>
-                <p class="hvco-disclaimer"><em>Quiz Arena has spent two years learning how UNIMED lecturers set their questions, and updates its quizzes after every test from what students tell us they saw. The questions follow the same style and essence, but they are not the exact exam questions.</em></p>
+                <p class="hvco-disclaimer"><em>Quiz Arena has spent two years learning how UNIMED lecturers set their questions, and updates its quizzes after every test from what students tell us they saw. These are some of the questions we'll use in our brainstorming group.</em></p>
               ` : ""}
             </div>
           </article>

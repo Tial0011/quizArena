@@ -276,6 +276,54 @@
   text-transform: uppercase;
 }
 
+.hvco-question-timer {
+  margin-bottom: 12px;
+}
+
+.hvco-question-timer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #607978;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.hvco-question-timer-value {
+  color: #155655;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hvco-question-timer-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4f2f0;
+}
+
+.hvco-question-timer-track span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: #27807f;
+  transition: width 180ms linear, background-color 180ms ease;
+}
+
+.hvco-question-timer.is-low .hvco-question-timer-value {
+  color: #a34a3e;
+}
+
+.hvco-question-timer.is-low .hvco-question-timer-track span {
+  background: #c46455;
+}
+
+.hvco-question-timer.is-complete .hvco-question-timer-track span {
+  background: #9ab8b4;
+}
+
 .hvco-question {
   padding: 13px;
   border: 1px solid #d5e9e7;
