@@ -400,6 +400,7 @@ function renderPage(root) {
       <section class="admin-card hvco-admin-card">
         <h2>Visitors and CTA clicks by day</h2>
         <p>Day 1 through Day 14. X-axis labels use campaign day numbers, not calendar dates.</p>
+        <p class="hvco-mobile-hint">Swipe the graph sideways on phones to inspect all days.</p>
         <div id="hvcoVisitorsGraph" class="hvco-graph"></div>
         <div id="hvcoVisitorsLegend" class="hvco-legend"></div>
       </section>
@@ -452,6 +453,7 @@ function renderPage(root) {
           <label>Brainstorming group members<input id="hvcoBrainstormGroupCount" type="number" min="0" max="1000000" step="1" required></label>
           <button class="admin-refresh-btn" type="submit">Save counts for <span id="hvcoManualDay">Day —</span></button>
         </form>
+        <p class="hvco-mobile-hint">Swipe the graph sideways on phones to inspect all days.</p>
         <div id="hvcoManualGraph" class="hvco-graph"></div>
         <div id="hvcoManualLegend" class="hvco-legend"></div>
       </section>

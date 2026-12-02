@@ -3,6 +3,10 @@
   gap: 16px;
 }
 
+.admin-wrap .hvco-admin > * {
+  min-width: 0;
+}
+
 .admin-wrap .hvco-admin-heading,
 .admin-wrap .hvco-section-heading {
   display: flex;
@@ -157,6 +161,10 @@
   height: auto;
 }
 
+.admin-wrap .hvco-mobile-hint {
+  display: none;
+}
+
 .admin-wrap .hvco-graph-gridline {
   stroke: var(--color-border);
   stroke-width: 1;
@@ -224,6 +232,7 @@
 
 .admin-wrap .hvco-two-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -306,6 +315,83 @@
 .admin-wrap .hvco-manual-form label {
   min-width: min(100%, 180px);
   flex: 1 1 180px;
+}
+
+@media (max-width: 520px) {
+  .admin-wrap .hvco-admin-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .admin-wrap .hvco-admin-heading .admin-refresh-btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .admin-wrap .hvco-admin-card {
+    padding: 14px;
+  }
+
+  .admin-wrap .hvco-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+  }
+
+  .admin-wrap .hvco-controls label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .admin-wrap .hvco-controls label,
+  .admin-wrap .hvco-controls input,
+  .admin-wrap .hvco-controls select {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .admin-wrap .hvco-controls .admin-refresh-btn {
+    min-height: 38px;
+  }
+
+  .admin-wrap .hvco-pace-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .admin-wrap .hvco-pace-card {
+    padding: 10px;
+  }
+
+  .admin-wrap .hvco-manual-form {
+    align-items: stretch;
+  }
+
+  .admin-wrap .hvco-manual-form label {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+
+  .admin-wrap .hvco-manual-form input,
+  .admin-wrap .hvco-manual-form button {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .admin-wrap .hvco-table-scroll {
+    max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+
+  .admin-wrap .hvco-mobile-hint {
+    display: block;
+    margin: -4px 0 10px;
+    color: var(--color-text-muted);
+    font-size: 10px;
+    line-height: 1.4;
+  }
 }
 
 @media (min-width: 740px) {
