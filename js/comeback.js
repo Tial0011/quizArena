@@ -318,8 +318,8 @@ export function renderComebackPage() {
           <p class="hvco-subtitle">A step-by-step guide for 100L students who missed lectures, don't understand their lecturers, or feel behind. Quick enough to read between lectures.</p>
           <div class="hvco-value-list" aria-label="What you'll get from this guide">
             <span><b aria-hidden="true">01</b> A manageable catch-up plan</span>
-            <span><b aria-hidden="true">02</b> A way to make topics click</span>
-            <span><b aria-hidden="true">03</b> Practice that checks what you know</span>
+            <span><b aria-hidden="true">02</b> A way to make topics that you don't understand now click</span>
+            <span><b aria-hidden="true">03</b> Practice methods that checks what you know</span>
           </div>
           <p class="hvco-hero-prompt">You don't have to fix everything today. Start with one step.</p>
         </div>
