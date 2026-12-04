@@ -103,6 +103,37 @@ async function getParticipantName(db, uid, tokenName) {
   return profile.displayName || profile.name || tokenName || "Student";
 }
 
+function recordSessionFinished(transaction, db, FieldValue, groupId, sessionId, group, session) {
+  const groupName = typeof group.name === "string" && group.name.trim()
+    ? group.name.trim().slice(0, 80)
+    : "Your group";
+  const quizTitle = typeof session.quizTitle === "string" && session.quizTitle.trim()
+    ? session.quizTitle.trim().slice(0, 120)
+    : "Quiz brainstorm";
+  const message = `The ${quizTitle} brainstorm has finished in ${groupName}.`;
+  const chatMessageRef = db.collection("friendGroups").doc(groupId)
+    .collection("messages").doc(`brainstorm-finished-${sessionId}`);
+
+  transaction.create(chatMessageRef, {
+    senderId: "system",
+    senderName: "Quiz Arena",
+    text: message,
+    type: "system",
+    eventType: "brainstorm_finished",
+    sessionId,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  [...new Set(group.memberIds || [])].forEach((targetUserId) => {
+    transaction.create(db.collection("notifications").doc(), {
+      message: `${groupName} finished brainstorming ${quizTitle}. Open your group chat to see the update.`,
+      createdBy: "Quiz Arena",
+      targetUserId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
 async function getQuestion(db, questionId) {
   const questionSnapshot = await db.collection("questions").doc(questionId).get();
   if (!questionSnapshot.exists) fail(404, "A quiz question could not be loaded.");
@@ -197,6 +228,15 @@ async function createSession({
         finishedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
+      recordSessionFinished(
+        transaction,
+        db,
+        FieldValue,
+        groupId,
+        activeId,
+        groupSnapshot.data(),
+        activeSnapshot.data(),
+      );
     }
     transaction.create(sessionRef, {
       groupId,
@@ -252,6 +292,15 @@ async function joinSession({ db, FieldValue, uid, tokenName, groupId, sessionId 
       if (groupSnapshot.data().activeBrainstormSessionId === sessionId) {
         transaction.update(groupRef, { activeBrainstormSessionId: FieldValue.delete() });
       }
+      recordSessionFinished(
+        transaction,
+        db,
+        FieldValue,
+        groupId,
+        sessionId,
+        groupSnapshot.data(),
+        session,
+      );
       expired = true;
       return;
     }
@@ -339,6 +388,9 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
     fail(409, "This question is not ready to be revealed.");
   }
   if (initialSession.revealed) return { revealed: true };
+  if (!timeoutReveal && !initialSession.answeredBy?.includes(uid)) {
+    fail(409, "Submit your answer before revealing so it is included in the count.");
+  }
   if (timeoutReveal && !isQuestionExpired(initialSession)) {
     fail(409, "The timer is still running.");
   }
@@ -372,6 +424,9 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
       ? currentSession.memberIds?.includes(uid)
       : currentSession.hostId === uid;
     if (!canReveal) fail(403, "You are no longer allowed to reveal this answer.");
+    if (!timeoutReveal && !currentSession.answeredBy?.includes(uid)) {
+      fail(409, "Submit your answer before revealing so it is included in the count.");
+    }
     if (
       currentSession.status !== "active"
       || currentSession.revealed
@@ -387,7 +442,13 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
     });
     transaction.update(
       sessionRef.collection("live").doc("current"),
-      { correctOption: question.answer, answerCounts, correctCount },
+      {
+        correctOption: question.answer,
+        answerCounts,
+        correctCount,
+        answeredCount: answerUserIds.length,
+        participantCount: currentSession.memberIds.length,
+      },
     );
   });
   return { revealed: true };
@@ -439,6 +500,17 @@ async function advanceSession({ db, FieldValue, Timestamp, uid, groupId, session
       if (groupSnapshot.exists && groupSnapshot.data().activeBrainstormSessionId === sessionId) {
         transaction.update(groupRef, { activeBrainstormSessionId: FieldValue.delete() });
       }
+      if (groupSnapshot.exists) {
+        recordSessionFinished(
+          transaction,
+          db,
+          FieldValue,
+          groupId,
+          sessionId,
+          groupSnapshot.data(),
+          currentSession,
+        );
+      }
       return;
     }
     transaction.set(sessionRef.collection("live").doc("current"), publicQuestion(nextQuestion));
@@ -457,21 +529,146 @@ async function endSession({ db, FieldValue, uid, groupId, sessionId }) {
   const sessionRef = db.collection("friendGroups").doc(groupId)
     .collection("brainstormSessions").doc(sessionId);
   const groupRef = db.collection("friendGroups").doc(groupId);
+  let alreadyFinished = false;
   await db.runTransaction(async (transaction) => {
     const sessionSnapshot = await transaction.get(sessionRef);
     if (!sessionSnapshot.exists) fail(404, "This brainstorm session could not be found.");
-    if (sessionSnapshot.data().hostId !== uid) fail(403, "Only the session host can end the brainstorm.");
+    const session = sessionSnapshot.data();
+    if (session.hostId !== uid) fail(403, "Only the session host can end the brainstorm.");
+    if (session.status === "finished") {
+      alreadyFinished = true;
+      return;
+    }
+    if (session.status !== "active") fail(409, "This brainstorm session is not active.");
     const groupSnapshot = await transaction.get(groupRef);
+    if (!groupSnapshot.exists) fail(404, "This friend group could not be found.");
     transaction.update(sessionRef, {
       status: "finished",
       finishedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    if (groupSnapshot.exists && groupSnapshot.data().activeBrainstormSessionId === sessionId) {
+    if (groupSnapshot.data().activeBrainstormSessionId === sessionId) {
       transaction.update(groupRef, { activeBrainstormSessionId: FieldValue.delete() });
     }
+    recordSessionFinished(
+      transaction,
+      db,
+      FieldValue,
+      groupId,
+      sessionId,
+      groupSnapshot.data(),
+      session,
+    );
   });
-  return { finished: true };
+  return { finished: true, alreadyFinished };
+}
+
+async function removeGroupMember({ db, FieldValue, uid, groupId, memberId }) {
+  const groupRef = db.collection("friendGroups").doc(groupId);
+  let outcome = { removed: false, alreadyRemoved: false };
+
+  await db.runTransaction(async (transaction) => {
+    const groupSnapshot = await transaction.get(groupRef);
+    if (!groupSnapshot.exists) fail(404, "This friend group could not be found.");
+    const group = groupSnapshot.data();
+    if (group.ownerId !== uid) fail(403, "Only the group owner can remove members.");
+    if (memberId === uid || memberId === group.ownerId) {
+      fail(409, "The group owner cannot be removed.");
+    }
+
+    const memberIds = Array.isArray(group.memberIds) ? group.memberIds : [];
+    if (!memberIds.includes(memberId)) {
+      outcome = { removed: false, alreadyRemoved: true };
+      return;
+    }
+    const remainingGroupIds = memberIds.filter((id) => id !== memberId);
+    const groupUpdates = { memberIds: remainingGroupIds };
+    const activeSessionId = group.activeBrainstormSessionId;
+    let activeSessionRef = null;
+    let activeSession = null;
+    let answerRef = null;
+    let answerExists = false;
+
+    if (activeSessionId) {
+      activeSessionRef = groupRef.collection("brainstormSessions").doc(activeSessionId);
+      const sessionSnapshot = await transaction.get(activeSessionRef);
+      if (sessionSnapshot.exists) {
+        activeSession = sessionSnapshot.data();
+        if (activeSession.status === "active") {
+          const sessionMemberIds = Array.isArray(activeSession.memberIds)
+            ? activeSession.memberIds
+            : [];
+          const isSessionMember = sessionMemberIds.includes(memberId);
+          if (isSessionMember && !activeSession.revealed) {
+            answerRef = activeSessionRef.collection("answers")
+              .doc(answerDocumentId(activeSession.currentQuestionIndex, memberId));
+            const answerSnapshot = await transaction.get(answerRef);
+            answerExists = answerSnapshot.exists;
+          }
+        } else {
+          groupUpdates.activeBrainstormSessionId = FieldValue.delete();
+        }
+      } else {
+        groupUpdates.activeBrainstormSessionId = FieldValue.delete();
+      }
+    }
+
+    if (activeSession?.status === "active") {
+      const participants = Array.isArray(activeSession.participants)
+        ? activeSession.participants
+        : [];
+      const sessionMemberIds = Array.isArray(activeSession.memberIds)
+        ? activeSession.memberIds
+        : [];
+      const remainingSessionIds = sessionMemberIds.filter(
+        (id) => id !== memberId && remainingGroupIds.includes(id),
+      );
+      const updates = {
+        memberIds: sessionMemberIds.filter((id) => id !== memberId),
+        participants: participants.filter((participant) => participant?.uid !== memberId),
+        answeredBy: (Array.isArray(activeSession.answeredBy) ? activeSession.answeredBy : [])
+          .filter((id) => id !== memberId),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+
+      if (answerExists) transaction.delete(answerRef);
+
+      if (activeSession.hostId === memberId) {
+        if (remainingSessionIds.length > 0) {
+          const nextHostId = remainingSessionIds[0];
+          const nextHost = participants.find((participant) => participant?.uid === nextHostId);
+          updates.hostId = nextHostId;
+          updates.hostName = nextHost?.name || "Group member";
+        } else {
+          updates.status = "finished";
+          updates.finishedAt = FieldValue.serverTimestamp();
+          groupUpdates.activeBrainstormSessionId = FieldValue.delete();
+          recordSessionFinished(
+            transaction,
+            db,
+            FieldValue,
+            groupId,
+            activeSessionId,
+            { ...group, memberIds: remainingGroupIds },
+            activeSession,
+          );
+        }
+      }
+
+      transaction.update(activeSessionRef, updates);
+    }
+
+    transaction.create(db.collection("notifications").doc(), {
+      message: `You were removed from “${group.name || "this friend group"}” by the group owner. Your previous chat messages remain, and you can request to rejoin using the group code.`,
+      createdBy: "Quiz Arena",
+      targetUserId: memberId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    transaction.update(groupRef, groupUpdates);
+    outcome = { removed: true, alreadyRemoved: false };
+  });
+
+  return outcome;
 }
 
 async function leaveSession({ db, FieldValue, uid, groupId, sessionId }) {
@@ -521,11 +718,20 @@ exports.handler = async (event) => {
       return json(200, { data: { quizzes: await getOwnedQuizzes(db, uid) } });
     }
 
-    const sessionId = body.action === "create"
+    const sessionId = ["create", "remove-member"].includes(body.action)
       ? null
       : validateId(body.sessionId, "brainstorm session");
     let result;
     switch (body.action) {
+      case "remove-member":
+        result = await removeGroupMember({
+          db,
+          FieldValue,
+          uid,
+          groupId,
+          memberId: validateId(body.memberId, "group member"),
+        });
+        break;
       case "create":
         if (![10, 30].includes(body.durationSeconds)) {
           fail(400, "Choose a 10- or 30-second answer timer.");

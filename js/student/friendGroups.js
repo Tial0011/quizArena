@@ -7,6 +7,8 @@ import {
   getPendingRequests,
   acceptJoinRequest,
   rejectJoinRequest,
+  listenToMyJoinRequests,
+  removeMyJoinRequest,
   getGroupLeaderboard,
   getGlobalChallengeLeaderboard,
   findGlobalRank,
@@ -30,6 +32,7 @@ const groupBrainstormLoading = new Map();
 const groupBrainstormTimers = new Map();
 const groupBrainstormTimeoutRequests = new Map();
 let groupChatCleanupObserver = null;
+let joinRequestUnsubscribe = null;
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -54,6 +57,7 @@ export async function renderFriendGroups(userData = {}) {
 
 async function renderFriendGroupsPage(userData) {
   stopAllGroupChatListeners();
+  stopJoinRequestNotifications();
   currentUserData = userData;
   const hasPurchasedQuizzes = (userData.purchasedQuizzes || []).length > 0;
   const showPreviousWeekWinners = new Intl.DateTimeFormat("en-US", {
@@ -63,6 +67,7 @@ async function renderFriendGroupsPage(userData) {
 
   registerBackHandler(() => {
     stopAllGroupChatListeners();
+    stopJoinRequestNotifications();
     renderStudentDashboard(currentUserData);
   });
 
@@ -171,8 +176,19 @@ async function renderFriendGroupsPage(userData) {
             <label class="friend-group-input-label" for="joinGroupCode">Invite code</label>
             <input id="joinGroupCode" type="text" placeholder="e.g. A7K2PQ" maxlength="6" autocomplete="off" />
             <button id="joinGroupBtn" class="btn-secondary">Request to join <span aria-hidden="true">→</span></button>
+            <p id="joinGroupStatus" class="friend-group-join-status" role="status" aria-live="polite"></p>
           </div>
         </div>
+      </section>
+
+      <section id="joinRequestNotifications" class="friend-group-join-notifications" hidden aria-labelledby="joinRequestNotificationsTitle">
+        <div class="friend-groups-section-heading">
+          <div>
+            <span class="friend-groups-section-kicker">Request updates</span>
+            <h2 id="joinRequestNotificationsTitle">Joining a squad</h2>
+          </div>
+        </div>
+        <div id="joinRequestNotificationsList" class="friend-group-join-notifications-list" aria-live="polite"></div>
       </section>
 
       <section class="friend-group-your-squads">
@@ -186,6 +202,7 @@ async function renderFriendGroupsPage(userData) {
         <div id="myGroupsList" class="my-groups-list">
           <p>Loading your groups...</p>
         </div>
+        <p id="groupMemberActionStatus" class="friend-group-member-action-status" role="status" aria-live="polite"></p>
       </section>
 
     </div>
@@ -214,6 +231,8 @@ async function renderFriendGroupsPage(userData) {
     const { renderMarketplace } = await import("./marketplace.js");
     renderMarketplace(currentUserData);
   });
+  attachGroupMemberEvents();
+  startJoinRequestNotifications();
 
   // Load groups first so only top 15 and group member profiles are fetched
   // for the Global Challenge display.
@@ -477,8 +496,10 @@ async function handleCreateGroup() {
 
 async function handleJoinGroup() {
   const input = document.getElementById("joinGroupCode");
+  const status = document.getElementById("joinGroupStatus");
   const code = input.value.trim();
 
+  if (status) status.textContent = "";
   if (!code) {
     alert("Enter a group code.");
     return;
@@ -511,11 +532,101 @@ async function handleJoinGroup() {
   }
 
   input.value = "";
-  alert(`Request sent to join "${result.groupName}"! Waiting for approval.`);
+  if (status) {
+    status.textContent = `Request to join "${result.groupName}" sent. Waiting for approval; updates will appear below.`;
+  }
 }
 
-async function loadMyGroups() {
-  const groups = await getMyGroups(currentUserData.id);
+function startJoinRequestNotifications() {
+  const section = document.getElementById("joinRequestNotifications");
+  const container = document.getElementById("joinRequestNotificationsList");
+  if (!section || !container) return;
+  const previousStatuses = new Map();
+  container.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-join-request-action]");
+    if (!button || !container.contains(button)) return;
+    const action = button.dataset.joinRequestAction;
+    button.disabled = true;
+    try {
+      await removeMyJoinRequest(button.dataset.requestId);
+      const status = document.getElementById("joinGroupStatus");
+      if (status) {
+        status.textContent = action === "cancel"
+          ? "Your join request was cancelled."
+          : "Join request notification dismissed.";
+      }
+    } catch (error) {
+      console.error("Could not update a join request notification:", error);
+      button.disabled = false;
+      const card = button.closest(".friend-group-join-notice");
+      const message = card?.querySelector("[data-request-notice-status]");
+      if (message) message.textContent = "Could not update this notice. Please try again.";
+    }
+  });
+
+  joinRequestUnsubscribe = listenToMyJoinRequests(
+    currentUserData.id,
+    (requests) => {
+      if (!container.isConnected) return;
+      const visibleRequests = requests.filter((request) => (
+        ["pending", "accepted", "rejected"].includes(request.status)
+      ));
+      const newlyAccepted = visibleRequests.some((request) => (
+        request.status === "accepted" && previousStatuses.get(request.id) !== "accepted"
+      ));
+      previousStatuses.clear();
+      visibleRequests.forEach((request) => previousStatuses.set(request.id, request.status));
+      section.hidden = visibleRequests.length === 0;
+      container.innerHTML = visibleRequests.map((request) => {
+        const status = request.status;
+        const message = status === "pending"
+          ? `Your request to join <strong>${escapeHtml(request.groupName)}</strong> has been sent and is waiting for approval.`
+          : status === "accepted"
+            ? `Your request to join <strong>${escapeHtml(request.groupName)}</strong> was approved.`
+            : `Your request to join <strong>${escapeHtml(request.groupName)}</strong> was not approved.`;
+        const action = status === "pending" ? "cancel" : "dismiss";
+        const actionLabel = status === "pending" ? "Cancel request" : "Dismiss";
+        const statusLabel = status === "pending"
+          ? "Waiting for approval"
+          : status === "accepted"
+            ? "Approved"
+            : "Declined";
+        return `
+          <article class="friend-group-join-notice is-${status}">
+            <div class="friend-group-join-notice-copy">
+              <span class="friend-group-join-notice-status">${statusLabel}</span>
+              <p>${message}</p>
+              <p class="friend-group-join-notice-action-status" data-request-notice-status role="status"></p>
+            </div>
+            <button type="button" class="btn-secondary" data-join-request-action="${action}" data-request-id="${escapeHtml(request.id)}">
+              ${actionLabel}
+            </button>
+          </article>
+        `;
+      }).join("");
+      if (newlyAccepted) {
+        loadMyGroups(true).catch((error) => {
+          console.error("Could not refresh friend groups after approval:", error);
+        });
+      }
+    },
+    (error) => {
+      console.error("Could not load join request notifications:", error);
+      if (!container.isConnected) return;
+      section.hidden = false;
+      container.innerHTML = `<p class="friend-group-join-notice-error" role="status">Join request updates could not be loaded. Please try again later.</p>`;
+    },
+  );
+}
+
+function stopJoinRequestNotifications() {
+  if (!joinRequestUnsubscribe) return;
+  joinRequestUnsubscribe();
+  joinRequestUnsubscribe = null;
+}
+
+async function loadMyGroups(forceRefresh = false) {
+  const groups = await getMyGroups(currentUserData.id, forceRefresh);
 
   // Guard against the student having navigated away while this
   // was loading — same class of bug fixed elsewhere in this app.
@@ -582,6 +693,22 @@ async function loadMyGroups() {
   return groups;
 }
 
+async function refreshGroupCards() {
+  const groups = await loadMyGroups(true);
+  try {
+    await loadChallengeLeaderboard(groups);
+  } catch (error) {
+    console.error("Could not refresh the Global Challenge leaderboard:", error);
+    const challenge = document.getElementById("challengeLeaderboardList");
+    if (challenge) {
+      challenge.setAttribute("aria-busy", "false");
+      challenge.innerHTML = `<div class="empty-state">Leaderboard unavailable right now. Please try again.</div>`;
+    }
+  }
+  await Promise.all(groups.map((group) => loadGroupDetails(group)));
+  return groups;
+}
+
 function renderGroupCardSkeleton(group) {
   const isOwner = group.ownerId === currentUserData.id;
   const memberCount = (group.memberIds || []).length;
@@ -609,6 +736,40 @@ function renderGroupCardSkeleton(group) {
           <button type="button" class="btn-copy-code" data-code="${escapeHtml(group.code)}">Copy code</button>
         </div>
       </header>
+
+      <details class="friend-group-members">
+        <summary>
+          <span class="friend-group-members-icon" aria-hidden="true">♙</span>
+          <span class="friend-group-members-copy">
+            <strong>${isOwner ? "Manage members" : "Squad members"}</strong>
+            <small>${memberCount} of 5 · ${isOwner ? "Review who’s in your squad" : "See who’s in your squad"}</small>
+          </span>
+          <span class="friend-group-members-chevron" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="friend-group-members-content">
+          ${isOwner ? `<p class="friend-group-members-guidance">Only remove someone if they should no longer have access to this squad.</p>` : ""}
+          <ul class="friend-group-members-list" data-group-members-list="${escapeHtml(group.id)}" aria-label="Members of ${escapeHtml(group.name || "your squad")}" aria-live="polite">
+            <li class="friend-group-members-loading">Loading members…</li>
+          </ul>
+        </div>
+      </details>
+
+      ${isOwner ? `
+        <dialog class="friend-group-remove-dialog" data-remove-member-dialog data-group-id="${escapeHtml(group.id)}" aria-labelledby="remove-member-title-${escapeHtml(group.id)}">
+          <div class="friend-group-remove-dialog-content">
+            <span class="friend-group-remove-dialog-icon" aria-hidden="true">↗</span>
+            <p class="friend-group-remove-eyebrow">Squad membership</p>
+            <h3 id="remove-member-title-${escapeHtml(group.id)}">Remove this member?</h3>
+            <p><strong data-remove-member-name></strong> will lose access to this group’s chat and active brainstorms. Their earlier chat messages will remain in the conversation.</p>
+            <p class="friend-group-remove-dialog-note">They’ll receive a private notice and can request to rejoin later using the group code. If they’re hosting a brainstorm, another participant will take over; if nobody else has joined, that session will end.</p>
+            <p class="friend-group-remove-dialog-status" data-remove-member-status role="status" aria-live="polite"></p>
+            <div class="friend-group-remove-dialog-actions">
+              <button type="button" class="btn-secondary" data-cancel-member-removal autofocus>Keep member</button>
+              <button type="button" class="friend-group-remove-confirm" data-confirm-member-removal>Remove member</button>
+            </div>
+          </div>
+        </dialog>
+      ` : ""}
 
       <div class="friend-group-card-footer">
         <p>${qualified
@@ -726,8 +887,14 @@ function renderGroupCardSkeleton(group) {
 
       <details class="group-leaderboard-details">
         <summary>
-          <span>Squad leaderboard</span>
-          <small>See how your team is doing</small>
+          <span class="group-leaderboard-summary-icon" aria-hidden="true">🏆</span>
+          <span class="group-leaderboard-summary-copy">
+            <strong>See how your team is doing</strong>
+            <small>Squad leaderboard · member rankings</small>
+          </span>
+          <span class="group-leaderboard-summary-action">
+            View leaderboard <span class="group-leaderboard-summary-chevron" aria-hidden="true">⌄</span>
+          </span>
         </summary>
         <div id="leaderboard-${escapeHtml(group.id)}" class="group-leaderboard">
           <p>Loading squad leaderboard…</p>
@@ -908,6 +1075,20 @@ function attachGroupBrainstormEvents(groups) {
       status.textContent = action === "answer" ? "Submitting your answer…" : "Updating the brainstorm…";
       try {
         await callGroupBrainstorm(action, payload);
+        if (action === "answer") {
+          const answerCount = button
+            .closest(".friend-group-brainstorm-session")
+            ?.querySelector("[data-answer-count]");
+          if (answerCount && answerCount.dataset.selfAnswered !== "true") {
+            const nextCount = Math.min(
+              Number(answerCount.dataset.participantCount),
+              Number(answerCount.dataset.answeredCount) + 1,
+            );
+            answerCount.dataset.answeredCount = String(nextCount);
+            answerCount.dataset.selfAnswered = "true";
+            answerCount.textContent = `${nextCount}/${answerCount.dataset.participantCount} answered · You’re counted`;
+          }
+        }
         status.textContent = action === "answer"
           ? "Answer submitted. Wait for the host to reveal it."
           : "";
@@ -984,13 +1165,20 @@ async function openGroupBrainstorm(group, root) {
 
 function renderBrainstormSession(group, session) {
   const participants = Array.isArray(session.participants) ? session.participants : [];
+  const memberIds = Array.isArray(session.memberIds) ? session.memberIds : [];
+  const answeredIds = new Set(
+    (Array.isArray(session.answeredBy) ? session.answeredBy : [])
+      .filter((uid) => memberIds.includes(uid)),
+  );
+  const answeredCount = answeredIds.size;
+  const participantCount = memberIds.length || participants.length;
   const isHost = session.hostId === currentUserData.id;
-  const hasJoined = Array.isArray(session.memberIds) && session.memberIds.includes(currentUserData.id);
+  const hasJoined = memberIds.includes(currentUserData.id);
   const sessionId = escapeHtml(session.id);
   const names = participants.map((participant) => escapeHtml(
     participant.uid === currentUserData.id ? "You" : participant.name || "Student",
   ));
-  const participantSummary = `${participants.length}/5 joined${names.length ? ` · ${names.join(", ")}` : ""}`;
+  const participantSummary = `${participantCount}/5 joined${names.length ? ` · ${names.join(", ")}` : ""}`;
   if (session.status !== "active") {
     return `
       <article class="friend-group-brainstorm-session is-finished">
@@ -1006,7 +1194,13 @@ function renderBrainstormSession(group, session) {
   const question = session.currentQuestion || {};
   const questionReady = typeof question.question === "string" && Array.isArray(question.options);
   const deadlineMillis = session.questionDeadline?.toMillis?.();
-  const answered = Array.isArray(session.answeredBy) && session.answeredBy.includes(currentUserData.id);
+  const answered = answeredIds.has(currentUserData.id);
+  const displayAnsweredCount = session.revealed && Number.isInteger(question.answeredCount)
+    ? question.answeredCount
+    : answeredCount;
+  const displayParticipantCount = session.revealed && Number.isInteger(question.participantCount)
+    ? question.participantCount
+    : participantCount;
   const questionHtml = !hasJoined
     ? ""
     : !questionReady
@@ -1015,7 +1209,12 @@ function renderBrainstormSession(group, session) {
       <div class="friend-group-brainstorm-question">
         <div class="friend-group-brainstorm-question-meta">
           Question ${Number(session.currentQuestionIndex || 0) + 1} of ${Number(session.questionCount || 0)}
-          <span>${(session.answeredBy || []).length}/${participants.length} answered</span>
+          <span
+            data-answer-count
+            data-answered-count="${answeredCount}"
+            data-participant-count="${participantCount}"
+            data-self-answered="${answered}"
+          >${displayAnsweredCount}/${displayParticipantCount} answered${answered ? " · You’re counted" : ""}</span>
         </div>
         ${!session.revealed && Number.isFinite(deadlineMillis)
           ? `          <div class="friend-group-brainstorm-countdown" data-brainstorm-countdown data-session-id="${sessionId}" data-question-index="${Number(session.currentQuestionIndex || 0)}" data-deadline="${deadlineMillis}" role="timer" aria-label="Time left to answer">
@@ -1037,7 +1236,7 @@ function renderBrainstormSession(group, session) {
                 </div>
               `).join("")}
             </div>
-            <p class="friend-group-brainstorm-reveal">${Number(session.correctCount || 0)} of ${(session.answeredBy || []).length} answered correctly.</p>`
+            <p class="friend-group-brainstorm-reveal">${Number(session.correctCount || 0)} of ${displayAnsweredCount} answered correctly.</p>`
           : answered
             ? `<p class="friend-group-brainstorm-waiting">Your answer is in. Discuss it with your group while you wait for the host to reveal the answer.</p>`
             : `<div class="friend-group-brainstorm-options">
@@ -1056,7 +1255,12 @@ function renderBrainstormSession(group, session) {
           ? `<button type="button" class="btn-primary" data-brainstorm-action="next" data-session-id="${sessionId}">
               ${Number(session.currentQuestionIndex || 0) + 1 >= Number(session.questionCount || 0) ? "Finish session" : "Next question"}
             </button>`
-          : `<button type="button" class="btn-secondary" data-brainstorm-action="reveal" data-session-id="${sessionId}">Reveal answer</button>`
+          : `<div class="friend-group-brainstorm-reveal-control">
+              <button type="button" class="btn-secondary" data-brainstorm-action="reveal" data-session-id="${sessionId}" ${answered ? "" : "disabled"}>
+                Reveal answer
+              </button>
+              ${answered ? "" : `<small>Submit your answer too so you’re included in the count.</small>`}
+            </div>`
         }
         <button type="button" class="btn-secondary" data-brainstorm-action="end" data-session-id="${sessionId}">End session</button>
       </div>`
@@ -1174,6 +1378,22 @@ function startGroupChat(group, chat) {
         `;
       } else {
         messagesContainer.innerHTML = messages.map((message) => {
+          if (message.type === "system") {
+            const timestamp = message.createdAt?.toDate?.();
+            const time = timestamp
+              ? timestamp.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })
+              : "Just now";
+            return `
+              <article class="friend-group-chat-system-event" role="note">
+                <span class="friend-group-chat-system-icon" aria-hidden="true">✦</span>
+                <div>
+                  <strong>${escapeHtml(message.eventType === "brainstorm_finished" ? "Brainstorm complete" : "Group update")}</strong>
+                  <p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>
+                  <time>${escapeHtml(time)}</time>
+                </div>
+              </article>
+            `;
+          }
           const ownMessage = message.senderId === currentUserData.id;
           const timestamp = message.createdAt?.toDate?.();
           const time = timestamp
@@ -1198,7 +1418,9 @@ function startGroupChat(group, chat) {
       }
       if (newIncoming.length && liveStatus) {
         const latest = newIncoming[newIncoming.length - 1];
-        liveStatus.textContent = `New message from ${latest.senderName || "a group member"}.`;
+        liveStatus.textContent = latest.eventType === "brainstorm_finished"
+          ? "Your group brainstorm just finished. The update is in the chat."
+          : `New message from ${latest.senderName || "a group member"}.`;
       }
       if (!hasInitialSnapshot) {
         state.hidden = true;
@@ -1275,35 +1497,169 @@ function stopAllGroupChatListeners() {
 
 async function loadGroupDetails(group) {
   const isOwner = group.ownerId === currentUserData.id;
-
-  try {
-    if (isOwner) {
-      const requests = await getPendingRequests(group.id);
-      const requestsContainer = document.getElementById(
-        `pendingRequests-${group.id}`,
-      );
-
-      if (requestsContainer) {
-        requestsContainer.innerHTML = renderPendingRequests(group.id, requests);
-        attachRequestActionEvents(group.id);
+  const pendingRequestsPromise = isOwner
+    ? (async () => {
+      try {
+        const requests = await getPendingRequests(group.id);
+        const requestsContainer = document.getElementById(`pendingRequests-${group.id}`);
+        if (requestsContainer) {
+          requestsContainer.innerHTML = renderPendingRequests(group.id, requests);
+          attachRequestActionEvents(group.id);
+        }
+      } catch (error) {
+        console.error(`Could not load pending requests for group ${group.id}:`, error);
+        const requestsContainer = document.getElementById(`pendingRequests-${group.id}`);
+        if (requestsContainer) {
+          requestsContainer.innerHTML = `<p class="pending-requests-error">Pending requests could not be loaded.</p>`;
+        }
       }
+    })()
+    : Promise.resolve();
+
+  const leaderboardPromise = (async () => {
+    try {
+      const leaderboard = await getGroupLeaderboard(group, challengeRankedCache);
+      const leaderboardContainer = document.getElementById(`leaderboard-${group.id}`);
+      if (leaderboardContainer) leaderboardContainer.innerHTML = renderLeaderboard(leaderboard);
+      renderGroupMembers(group, leaderboard);
+    } catch (error) {
+      console.error(`Could not load squad leaderboard for group ${group.id}:`, error);
+      const leaderboardContainer = document.getElementById(`leaderboard-${group.id}`);
+      if (leaderboardContainer) {
+        leaderboardContainer.innerHTML = `<div class="empty-state">Could not load this squad leaderboard. Please try again.</div>`;
+      }
+      renderGroupMembers(group, []);
+    }
+  })();
+
+  await Promise.all([pendingRequestsPromise, leaderboardPromise]);
+}
+
+function renderGroupMembers(group, memberProfiles) {
+  const groupCard = [...document.querySelectorAll(".friend-group-card[data-group-id]")]
+    .find((card) => card.dataset.groupId === group.id);
+  const list = groupCard?.querySelector("[data-group-members-list]");
+  if (!list) return;
+
+  const isOwner = group.ownerId === currentUserData.id;
+  const profilesById = new Map(memberProfiles.map((member) => [member.uid, member]));
+  list.innerHTML = (group.memberIds || []).map((memberId) => {
+    const member = profilesById.get(memberId);
+    const profileName = member?.name || (memberId === group.ownerId ? group.ownerName : "");
+    const name = typeof profileName === "string" && profileName.trim()
+      ? profileName.trim()
+      : "Group member";
+    const isGroupOwner = memberId === group.ownerId;
+    const role = isGroupOwner
+      ? `Group owner${memberId === currentUserData.id ? " · You" : ""}`
+      : memberId === currentUserData.id
+        ? "You"
+        : "Squad member";
+    return `
+      <li class="friend-group-member-row">
+        <span class="friend-group-member-avatar" aria-hidden="true">${escapeHtml(name.trim().charAt(0).toUpperCase() || "•")}</span>
+        <span class="friend-group-member-copy">
+          <strong>${escapeHtml(name)}</strong>
+          <small>${role}</small>
+        </span>
+        ${isOwner && !isGroupOwner
+          ? `<button type="button" class="friend-group-member-remove" data-remove-member data-member-id="${escapeHtml(memberId)}" data-member-name="${escapeHtml(name)}" aria-label="Remove ${escapeHtml(name)} from ${escapeHtml(group.name || "this squad")}">Remove</button>`
+          : isGroupOwner
+            ? `<span class="friend-group-owner-badge">Owner</span>`
+            : ""}
+      </li>
+    `;
+  }).join("");
+}
+
+function attachGroupMemberEvents() {
+  const groupList = document.getElementById("myGroupsList");
+  if (!groupList) return;
+
+  groupList.addEventListener("click", async (event) => {
+    const removeButton = event.target.closest("[data-remove-member]");
+    if (removeButton && groupList.contains(removeButton)) {
+      const card = removeButton.closest(".friend-group-card");
+      const dialog = card?.querySelector("[data-remove-member-dialog]");
+      if (!dialog) return;
+      if (typeof dialog.showModal !== "function") {
+        const actionStatus = document.getElementById("groupMemberActionStatus");
+        if (actionStatus) actionStatus.textContent = "Your browser needs an update to safely manage squad members.";
+        return;
+      }
+      dialog.dataset.memberId = removeButton.dataset.memberId;
+      dialog.dataset.memberName = removeButton.dataset.memberName;
+      dialog.querySelector("[data-remove-member-name]").textContent = removeButton.dataset.memberName;
+      dialog.querySelector("[data-remove-member-status]").textContent = "";
+      dialog.showModal();
+      return;
     }
 
-    const leaderboard = await getGroupLeaderboard(group, challengeRankedCache);
-    const leaderboardContainer = document.getElementById(
-      `leaderboard-${group.id}`,
-    );
+    const cancelButton = event.target.closest("[data-cancel-member-removal]");
+    if (cancelButton && groupList.contains(cancelButton)) {
+      cancelButton.closest("dialog")?.close();
+      return;
+    }
 
-    if (leaderboardContainer) {
-      leaderboardContainer.innerHTML = renderLeaderboard(leaderboard);
+    const confirmButton = event.target.closest("[data-confirm-member-removal]");
+    if (!confirmButton || !groupList.contains(confirmButton)) return;
+    const dialog = confirmButton.closest("[data-remove-member-dialog]");
+    const cancel = dialog?.querySelector("[data-cancel-member-removal]");
+    const status = dialog?.querySelector("[data-remove-member-status]");
+    const actionStatus = document.getElementById("groupMemberActionStatus");
+    if (!dialog || !cancel || !status || dialog.dataset.removing === "true") return;
+
+    const memberId = dialog.dataset.memberId;
+    const memberName = dialog.dataset.memberName || "This member";
+    confirmButton.disabled = true;
+    cancel.disabled = true;
+    dialog.dataset.removing = "true";
+    status.textContent = "Updating squad membership…";
+
+    try {
+      const result = await callGroupBrainstorm("remove-member", {
+        groupId: dialog.dataset.groupId,
+        memberId,
+      });
+      if (!dialog.isConnected) return;
+      if (actionStatus) actionStatus.textContent = result.alreadyRemoved
+        ? `${memberName} is already no longer in this squad.`
+        : `${memberName} has been removed from this squad.`;
+      dialog.close();
+      try {
+        await refreshGroupCards();
+        const card = [...document.querySelectorAll(".friend-group-card[data-group-id]")]
+          .find((groupCard) => groupCard.dataset.groupId === dialog.dataset.groupId);
+        card?.querySelector(".friend-group-members summary")?.focus();
+        if (actionStatus) {
+          actionStatus.textContent = result.alreadyRemoved
+            ? `${memberName} is already no longer in this squad.`
+            : `${memberName} has been removed from this squad.`;
+        }
+      } catch (error) {
+        console.error("Member removal succeeded, but the group list could not refresh:", error);
+        if (actionStatus) actionStatus.textContent += " Refresh the page to see the latest member list.";
+      }
+    } catch (error) {
+      console.error(`Could not remove member from group ${dialog.dataset.groupId}:`, error);
+      status.textContent = error.message || "The member could not be removed. Please try again.";
+      confirmButton.disabled = false;
+      cancel.disabled = false;
+      dialog.dataset.removing = "false";
     }
-  } catch (error) {
-    console.error(`Could not load details for group ${group.id}:`, error);
-    const leaderboardContainer = document.getElementById(`leaderboard-${group.id}`);
-    if (leaderboardContainer) {
-      leaderboardContainer.innerHTML = `<div class="empty-state">Could not load this group’s details.</div>`;
+  });
+
+  groupList.addEventListener("cancel", (event) => {
+    if (event.target.matches("[data-remove-member-dialog]") && event.target.dataset.removing === "true") {
+      event.preventDefault();
     }
-  }
+  }, true);
+
+  groupList.addEventListener("click", (event) => {
+    if (event.target.matches("[data-remove-member-dialog]") && event.target.dataset.removing !== "true") {
+      event.target.close();
+    }
+  });
 }
 
 function renderPendingRequests(groupId, requests) {

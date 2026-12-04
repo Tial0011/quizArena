@@ -5,6 +5,7 @@ import {
   addDoc,
   getDocs,
   getDoc,
+  deleteDoc,
   updateDoc,
   doc,
   query,
@@ -24,7 +25,7 @@ import {
    { name, code, ownerId, ownerName, memberIds: [uid...], createdAt }
 
    groupJoinRequests/{id}:
-   { groupId, requesterId, requesterEmail, requesterName, status: "pending"|"accepted"|"rejected", createdAt }
+   { groupId, groupName, requesterId, requesterEmail, requesterName, status: "pending"|"accepted"|"rejected", createdAt }
 
    RULES:
    - A user can OWN at most MAX_GROUPS_OWNED group.
@@ -180,6 +181,7 @@ export async function requestToJoinGroup(
 
   await addDoc(collection(db, "groupJoinRequests"), {
     groupId: groupDoc.id,
+    groupName: group.name || "friend group",
     requesterId,
     requesterEmail: requesterEmail || "",
     requesterName: requesterName || "",
@@ -190,12 +192,58 @@ export async function requestToJoinGroup(
   return { success: true, groupName: group.name };
 }
 
+export function listenToMyJoinRequests(userId, onRequests, onError) {
+  let latestSnapshotVersion = 0;
+  const requestsQuery = query(
+    collection(db, "groupJoinRequests"),
+    where("requesterId", "==", userId),
+  );
+  const unsubscribe = onSnapshot(
+    requestsQuery,
+    async (snapshot) => {
+      const version = ++latestSnapshotVersion;
+      const requests = snapshot.docs.map((requestDoc) => ({
+        id: requestDoc.id,
+        ...requestDoc.data(),
+      }));
+      const missingGroupIds = [...new Set(requests
+        .filter((request) => !request.groupName && request.groupId)
+        .map((request) => request.groupId))];
+      try {
+        const groupSnapshots = await Promise.all(missingGroupIds.map((groupId) => (
+          getDoc(doc(db, "friendGroups", groupId))
+        )));
+        if (version !== latestSnapshotVersion) return;
+        const groupNames = new Map(groupSnapshots
+          .filter((groupSnapshot) => groupSnapshot.exists())
+          .map((groupSnapshot) => [groupSnapshot.id, groupSnapshot.data().name]));
+        onRequests(requests.map((request) => ({
+          ...request,
+          groupName: request.groupName || groupNames.get(request.groupId) || "that group",
+        })));
+      } catch (error) {
+        onError(error);
+      }
+    },
+    onError,
+  );
+  return () => {
+    latestSnapshotVersion += 1;
+    unsubscribe();
+  };
+}
+
+export async function removeMyJoinRequest(requestId) {
+  await deleteDoc(doc(db, "groupJoinRequests", requestId));
+}
+
 /**
  * Groups where the given user is a member (owner or accepted
  * member — memberIds includes owners too, see createFriendGroup).
  */
-export async function getMyGroups(userId) {
+export async function getMyGroups(userId, forceRefresh = false) {
   if (!userId) return [];
+  if (forceRefresh) myGroupsCache.delete(userId);
   const cached = myGroupsCache.get(userId);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
@@ -225,14 +273,12 @@ export async function getPendingRequests(groupId) {
     query(
       collection(db, "groupJoinRequests"),
       where("groupId", "==", groupId),
-      where("status", "==", "pending"),
     ),
   );
 
-  return snapshot.docs.map((docSnap) => ({
-    id: docSnap.id,
-    ...docSnap.data(),
-  }));
+  return snapshot.docs
+    .map((docSnap) => ({ id: docSnap.id, ...docSnap.data() }))
+    .filter((request) => request.status === "pending");
 }
 
 /**
