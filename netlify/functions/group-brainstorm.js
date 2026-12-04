@@ -1,4 +1,4 @@
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { authenticate, json, methodNotAllowed } = require("../lib/http");
 
 const FREE_QUIZ_ID = "odlJoarhn2atl14EpZq6";
@@ -103,7 +103,54 @@ async function getParticipantName(db, uid, tokenName) {
   return profile.displayName || profile.name || tokenName || "Student";
 }
 
-function recordSessionFinished(transaction, db, FieldValue, groupId, sessionId, group, session) {
+async function getChatMembershipIds(transaction, groupRef, memberIds) {
+  const membershipSnapshots = await Promise.all(
+    memberIds.map((memberId) => transaction.get(groupRef.collection("members").doc(memberId))),
+  );
+  const membershipIds = new Map();
+  membershipSnapshots.forEach((snapshot, index) => {
+    const membershipId = snapshot.exists ? snapshot.data().chatMembershipId : null;
+    if (typeof membershipId !== "string" || !membershipId) {
+      fail(409, "Group chat is still being prepared. Please try again.");
+    }
+    membershipIds.set(memberIds[index], membershipId);
+  });
+  return membershipIds;
+}
+
+function recordGroupChatMessage(
+  transaction,
+  db,
+  groupId,
+  group,
+  messageId,
+  message,
+  chatMembershipIds,
+) {
+  const groupRef = db.collection("friendGroups").doc(groupId);
+  transaction.create(groupRef.collection("messages").doc(messageId), message);
+  (Array.isArray(group.memberIds) ? group.memberIds : []).forEach((memberId) => {
+    const membershipId = chatMembershipIds.get(memberId);
+    if (!membershipId) fail(409, "Group chat is still being prepared. Please try again.");
+    transaction.create(
+      groupRef.collection("memberChats").doc(memberId)
+        .collection("sessions").doc(membershipId)
+        .collection("messages").doc(messageId),
+      message,
+    );
+  });
+}
+
+function recordSessionFinished(
+  transaction,
+  db,
+  FieldValue,
+  groupId,
+  sessionId,
+  group,
+  session,
+  chatMembershipIds,
+) {
   const groupName = typeof group.name === "string" && group.name.trim()
     ? group.name.trim().slice(0, 80)
     : "Your group";
@@ -111,22 +158,76 @@ function recordSessionFinished(transaction, db, FieldValue, groupId, sessionId, 
     ? session.quizTitle.trim().slice(0, 120)
     : "Quiz brainstorm";
   const message = `The ${quizTitle} brainstorm has finished in ${groupName}.`;
-  const chatMessageRef = db.collection("friendGroups").doc(groupId)
-    .collection("messages").doc(`brainstorm-finished-${sessionId}`);
-
-  transaction.create(chatMessageRef, {
-    senderId: "system",
-    senderName: "Quiz Arena",
-    text: message,
-    type: "system",
-    eventType: "brainstorm_finished",
-    sessionId,
-    createdAt: FieldValue.serverTimestamp(),
-  });
+  recordGroupChatMessage(
+    transaction,
+    db,
+    groupId,
+    group,
+    `brainstorm-finished-${sessionId}`,
+    {
+      senderId: "system",
+      senderName: "Quiz Arena",
+      text: message,
+      type: "system",
+      eventType: "brainstorm_finished",
+      sessionId,
+      createdAt: FieldValue.serverTimestamp(),
+    },
+    chatMembershipIds,
+  );
 
   [...new Set(group.memberIds || [])].forEach((targetUserId) => {
     transaction.create(db.collection("notifications").doc(), {
       message: `${groupName} finished brainstorming ${quizTitle}. Open your group chat to see the update.`,
+      createdBy: "Quiz Arena",
+      targetUserId,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  });
+}
+
+function recordSessionStarted(
+  transaction,
+  db,
+  FieldValue,
+  groupId,
+  sessionId,
+  group,
+  session,
+  chatMembershipIds,
+) {
+  const groupName = typeof group.name === "string" && group.name.trim()
+    ? group.name.trim().slice(0, 80)
+    : "Your group";
+  const quizTitle = typeof session.quizTitle === "string" && session.quizTitle.trim()
+    ? session.quizTitle.trim().slice(0, 120)
+    : "Quiz brainstorm";
+  const hostName = typeof session.hostName === "string" && session.hostName.trim()
+    ? session.hostName.trim().slice(0, 120)
+    : "Your host";
+  const seconds = [10, 30].includes(session.durationSeconds) ? session.durationSeconds : 30;
+  const message = `${hostName} started a ${seconds}-second-per-question brainstorm for “${quizTitle}” in ${groupName}.`;
+  recordGroupChatMessage(
+    transaction,
+    db,
+    groupId,
+    group,
+    `brainstorm-started-${sessionId}`,
+    {
+      senderId: "system",
+      senderName: "Quiz Arena",
+      text: message,
+      type: "system",
+      eventType: "brainstorm_started",
+      sessionId,
+      createdAt: FieldValue.serverTimestamp(),
+    },
+    chatMembershipIds,
+  );
+
+  [...new Set(group.memberIds || [])].forEach((targetUserId) => {
+    transaction.create(db.collection("notifications").doc(), {
+      message: `${message} Join from Friend Groups. The host is on the same timer as everyone else.`,
       createdBy: "Quiz Arena",
       targetUserId,
       createdAt: FieldValue.serverTimestamp(),
@@ -219,6 +320,12 @@ async function createSession({
       activeRef = groupRef.collection("brainstormSessions").doc(activeId);
       activeSnapshot = await transaction.get(activeRef);
     }
+    const group = groupSnapshot.data();
+    const chatMembershipIds = await getChatMembershipIds(
+      transaction,
+      groupRef,
+      group.memberIds,
+    );
     if (activeSnapshot?.exists && activeSnapshot.data().status === "active") {
       if (!isSessionExpired(activeSnapshot.data())) {
         fail(409, "This group already has an active brainstorm. Join it to continue.");
@@ -234,8 +341,9 @@ async function createSession({
         FieldValue,
         groupId,
         activeId,
-        groupSnapshot.data(),
+        group,
         activeSnapshot.data(),
+        chatMembershipIds,
       );
     }
     transaction.create(sessionRef, {
@@ -259,6 +367,20 @@ async function createSession({
     transaction.create(liveQuestionRef, publicQuestion(firstQuestion));
     transaction.create(privateRef, { questionIds: availableQuestions });
     transaction.update(groupRef, { activeBrainstormSessionId: sessionRef.id });
+    recordSessionStarted(
+      transaction,
+      db,
+      FieldValue,
+      groupId,
+      sessionRef.id,
+      group,
+      {
+        quizTitle: quiz.title,
+        hostName: name,
+        durationSeconds,
+      },
+      chatMembershipIds,
+    );
   });
   return { sessionId: sessionRef.id };
 }
@@ -284,6 +406,11 @@ async function joinSession({ db, FieldValue, uid, tokenName, groupId, sessionId 
     if (session.status !== "active") fail(409, "This brainstorm session has ended.");
     if (!Array.isArray(session.memberIds)) fail(422, "This brainstorm session is not ready.");
     if (isSessionExpired(session)) {
+      const chatMembershipIds = await getChatMembershipIds(
+        transaction,
+        groupRef,
+        groupSnapshot.data().memberIds,
+      );
       transaction.update(sessionRef, {
         status: "finished",
         finishedAt: FieldValue.serverTimestamp(),
@@ -300,6 +427,7 @@ async function joinSession({ db, FieldValue, uid, tokenName, groupId, sessionId 
         sessionId,
         groupSnapshot.data(),
         session,
+        chatMembershipIds,
       );
       expired = true;
       return;
@@ -388,6 +516,9 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
     fail(409, "This question is not ready to be revealed.");
   }
   if (initialSession.revealed) return { revealed: true };
+  if (!timeoutReveal && isQuestionExpired(initialSession)) {
+    fail(409, "Time is up. The answer will be revealed automatically.");
+  }
   if (!timeoutReveal && !initialSession.answeredBy?.includes(uid)) {
     fail(409, "Submit your answer before revealing so it is included in the count.");
   }
@@ -426,6 +557,9 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
     if (!canReveal) fail(403, "You are no longer allowed to reveal this answer.");
     if (!timeoutReveal && !currentSession.answeredBy?.includes(uid)) {
       fail(409, "Submit your answer before revealing so it is included in the count.");
+    }
+    if (!timeoutReveal && isQuestionExpired(currentSession)) {
+      fail(409, "Time is up. The answer will be revealed automatically.");
     }
     if (
       currentSession.status !== "active"
@@ -492,23 +626,28 @@ async function advanceSession({ db, FieldValue, Timestamp, uid, groupId, session
     if (!nextQuestion) {
       const groupRef = db.collection("friendGroups").doc(groupId);
       const groupSnapshot = await transaction.get(groupRef);
+      const group = groupSnapshot.exists ? groupSnapshot.data() : null;
+      const chatMembershipIds = group
+        ? await getChatMembershipIds(transaction, groupRef, group.memberIds)
+        : new Map();
       transaction.update(sessionRef, {
         status: "finished",
         finishedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      if (groupSnapshot.exists && groupSnapshot.data().activeBrainstormSessionId === sessionId) {
+      if (group && group.activeBrainstormSessionId === sessionId) {
         transaction.update(groupRef, { activeBrainstormSessionId: FieldValue.delete() });
       }
-      if (groupSnapshot.exists) {
+      if (group) {
         recordSessionFinished(
           transaction,
           db,
           FieldValue,
           groupId,
           sessionId,
-          groupSnapshot.data(),
+          group,
           currentSession,
+          chatMembershipIds,
         );
       }
       return;
@@ -542,12 +681,18 @@ async function endSession({ db, FieldValue, uid, groupId, sessionId }) {
     if (session.status !== "active") fail(409, "This brainstorm session is not active.");
     const groupSnapshot = await transaction.get(groupRef);
     if (!groupSnapshot.exists) fail(404, "This friend group could not be found.");
+    const group = groupSnapshot.data();
+    const chatMembershipIds = await getChatMembershipIds(
+      transaction,
+      groupRef,
+      group.memberIds,
+    );
     transaction.update(sessionRef, {
       status: "finished",
       finishedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
-    if (groupSnapshot.data().activeBrainstormSessionId === sessionId) {
+    if (group.activeBrainstormSessionId === sessionId) {
       transaction.update(groupRef, { activeBrainstormSessionId: FieldValue.delete() });
     }
     recordSessionFinished(
@@ -556,8 +701,9 @@ async function endSession({ db, FieldValue, uid, groupId, sessionId }) {
       FieldValue,
       groupId,
       sessionId,
-      groupSnapshot.data(),
+      group,
       session,
+      chatMembershipIds,
     );
   });
   return { finished: true, alreadyFinished };
@@ -581,8 +727,15 @@ async function removeGroupMember({ db, FieldValue, uid, groupId, memberId }) {
       outcome = { removed: false, alreadyRemoved: true };
       return;
     }
+    const chatMembershipIds = await getChatMembershipIds(transaction, groupRef, memberIds);
     const remainingGroupIds = memberIds.filter((id) => id !== memberId);
-    const groupUpdates = { memberIds: remainingGroupIds };
+    const currentVisibilityRevision = Number.isSafeInteger(group.chatVisibilityRevision)
+      ? group.chatVisibilityRevision
+      : 0;
+    const groupUpdates = {
+      memberIds: remainingGroupIds,
+      chatVisibilityRevision: currentVisibilityRevision + 1,
+    };
     const activeSessionId = group.activeBrainstormSessionId;
     let activeSessionRef = null;
     let activeSession = null;
@@ -651,6 +804,7 @@ async function removeGroupMember({ db, FieldValue, uid, groupId, memberId }) {
             activeSessionId,
             { ...group, memberIds: remainingGroupIds },
             activeSession,
+            chatMembershipIds,
           );
         }
       }
@@ -664,11 +818,131 @@ async function removeGroupMember({ db, FieldValue, uid, groupId, memberId }) {
       targetUserId: memberId,
       createdAt: FieldValue.serverTimestamp(),
     });
+    transaction.delete(groupRef.collection("members").doc(memberId));
     transaction.update(groupRef, groupUpdates);
     outcome = { removed: true, alreadyRemoved: false };
   });
 
   return outcome;
+}
+
+async function prepareChatHistory({ db, uid, groupId }) {
+  const groupRef = db.collection("friendGroups").doc(groupId);
+  return db.runTransaction(async (transaction) => {
+    const groupSnapshot = await transaction.get(groupRef);
+    if (!groupSnapshot.exists) fail(404, "This friend group could not be found.");
+    const group = groupSnapshot.data();
+    const memberIds = Array.isArray(group.memberIds)
+      ? group.memberIds.filter((memberId) => typeof memberId === "string")
+      : [];
+    if (!memberIds.includes(uid)) fail(403, "Only current group members can open this chat.");
+
+    const revision = Number.isSafeInteger(group.chatVisibilityRevision)
+      ? group.chatVisibilityRevision
+      : 0;
+    const appliedRevision = Number.isSafeInteger(group.chatVisibilityAppliedRevision)
+      ? group.chatVisibilityAppliedRevision
+      : -1;
+
+    const membershipRefs = memberIds.map((memberId) => groupRef.collection("members").doc(memberId));
+    const membershipSnapshots = await Promise.all(
+      membershipRefs.map((membershipRef) => transaction.get(membershipRef)),
+    );
+    const memberships = membershipSnapshots.map((snapshot, index) => {
+      const data = snapshot.exists ? snapshot.data() : {};
+      const joinedAt = data.joinedAt && typeof data.joinedAt.toMillis === "function"
+        ? data.joinedAt
+        : group.createdAt;
+      if (!joinedAt || typeof joinedAt.toMillis !== "function") {
+        fail(409, "This group’s chat history is not ready yet.");
+      }
+      return {
+        memberId: memberIds[index],
+        ref: membershipRefs[index],
+        exists: snapshot.exists,
+        joinedAt,
+        chatMembershipId: typeof data.chatMembershipId === "string" && data.chatMembershipId
+          ? data.chatMembershipId
+          : randomUUID(),
+        needsWrite: !snapshot.exists
+          || typeof data.chatMembershipId !== "string"
+          || !data.chatMembershipId
+          || typeof data.joinedAt?.toMillis !== "function",
+      };
+    });
+    const needsMigration = revision !== appliedRevision
+      || memberships.some((membership) => membership.needsWrite);
+    const ownMembership = memberships.find((membership) => membership.memberId === uid);
+    if (!needsMigration) return { chatMembershipId: ownMembership.chatMembershipId };
+
+    const messagesSnapshot = await transaction.get(
+      groupRef.collection("messages").orderBy("createdAt", "desc").limit(50),
+    );
+    const copyEntries = [];
+    messagesSnapshot.docs.forEach((messageSnapshot) => {
+      const message = messageSnapshot.data();
+      const createdAt = message.createdAt;
+      if (!createdAt || typeof createdAt.toMillis !== "function") return;
+      memberships.forEach((membership) => {
+        if (createdAt.toMillis() <= membership.joinedAt.toMillis()) return;
+        const copyRef = groupRef.collection("memberChats").doc(membership.memberId)
+          .collection("sessions").doc(membership.chatMembershipId)
+          .collection("messages").doc(messageSnapshot.id);
+        copyEntries.push({ copyRef, message });
+      });
+    });
+    const copySnapshots = await Promise.all(
+      copyEntries.map(({ copyRef }) => transaction.get(copyRef)),
+    );
+
+    memberships.forEach((membership) => {
+      if (!membership.needsWrite) return;
+      const data = {
+        joinedAt: membership.joinedAt,
+        chatMembershipId: membership.chatMembershipId,
+      };
+      transaction.set(membership.ref, data);
+    });
+    copyEntries.forEach(({ copyRef, message }, index) => {
+      if (!copySnapshots[index].exists) transaction.create(copyRef, message);
+    });
+    transaction.set(groupRef, { chatVisibilityAppliedRevision: revision }, { merge: true });
+    return { chatMembershipId: ownMembership.chatMembershipId };
+  });
+}
+
+async function sendGroupChatMessage({ db, FieldValue, uid, tokenName, groupId, text }) {
+  if (typeof text !== "string" || !text.trim() || text.trim().length > 1000) {
+    fail(400, "Messages must contain 1–1000 characters.");
+  }
+  const senderName = await getParticipantName(db, uid, tokenName);
+  const groupRef = db.collection("friendGroups").doc(groupId);
+  const messageRef = groupRef.collection("messages").doc();
+
+  await db.runTransaction(async (transaction) => {
+    const groupSnapshot = await transaction.get(groupRef);
+    if (!groupSnapshot.exists) fail(404, "This friend group could not be found.");
+    const group = groupSnapshot.data();
+    const memberIds = Array.isArray(group.memberIds) ? group.memberIds : [];
+    if (!memberIds.includes(uid)) fail(403, "Only current group members can send chat messages.");
+    const chatMembershipIds = await getChatMembershipIds(transaction, groupRef, memberIds);
+    recordGroupChatMessage(
+      transaction,
+      db,
+      groupId,
+      group,
+      messageRef.id,
+      {
+        senderId: uid,
+        senderName,
+        text: text.trim(),
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      chatMembershipIds,
+    );
+  });
+
+  return { messageId: messageRef.id };
 }
 
 async function leaveSession({ db, FieldValue, uid, groupId, sessionId }) {
@@ -718,11 +992,41 @@ exports.handler = async (event) => {
       return json(200, { data: { quizzes: await getOwnedQuizzes(db, uid) } });
     }
 
-    const sessionId = ["create", "remove-member"].includes(body.action)
+    const sessionId = [
+      "create",
+      "remove-member",
+      "prepare-chat-history",
+      "send-chat-message",
+    ].includes(body.action)
       ? null
       : validateId(body.sessionId, "brainstorm session");
+    const actionsRequiringChatMemberships = [
+      "prepare-chat-history",
+      "send-chat-message",
+      "create",
+      "join",
+      "next",
+      "end",
+      "remove-member",
+    ];
+    const chatHistory = actionsRequiringChatMemberships.includes(body.action)
+      ? await prepareChatHistory({ db, uid, groupId })
+      : null;
     let result;
     switch (body.action) {
+      case "prepare-chat-history":
+        result = chatHistory;
+        break;
+      case "send-chat-message":
+        result = await sendGroupChatMessage({
+          db,
+          FieldValue,
+          uid,
+          tokenName: name,
+          groupId,
+          text: body.text,
+        });
+        break;
       case "remove-member":
         result = await removeGroupMember({
           db,

@@ -8,9 +8,11 @@ import {
   deleteDoc,
   updateDoc,
   doc,
+  onSnapshot,
   query,
   where,
   arrayUnion,
+  increment,
   serverTimestamp,
   runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
@@ -99,13 +101,26 @@ export async function createFriendGroup(ownerId, ownerName, groupName) {
 
     if (!existing.empty) continue; // collision, try again
 
-    const groupRef = await addDoc(collection(db, "friendGroups"), {
-      name: groupName,
-      code,
-      ownerId,
-      ownerName: ownerName || "",
-      memberIds: [ownerId],
-      createdAt: serverTimestamp(),
+    const groupRef = doc(collection(db, "friendGroups"));
+    const ownerMembershipRef = doc(db, "friendGroups", groupRef.id, "members", ownerId);
+    const ownerChatMembershipId = doc(
+      collection(db, "friendGroups", groupRef.id, "members"),
+    ).id;
+    await runTransaction(db, async (transaction) => {
+      transaction.set(groupRef, {
+        name: groupName,
+        code,
+        ownerId,
+        ownerName: ownerName || "",
+        memberIds: [ownerId],
+        chatVisibilityRevision: 0,
+        chatVisibilityAppliedRevision: 0,
+        createdAt: serverTimestamp(),
+      });
+      transaction.set(ownerMembershipRef, {
+        joinedAt: serverTimestamp(),
+        chatMembershipId: ownerChatMembershipId,
+      });
     });
     myGroupsCache.delete(ownerId);
 
@@ -317,6 +332,9 @@ export async function acceptJoinRequest(requestId, groupId, requesterId) {
 
   const requestRef = doc(db, "groupJoinRequests", requestId);
   const groupRef = doc(db, "friendGroups", groupId);
+  const chatMembershipId = doc(
+    collection(db, "friendGroups", groupId, "members"),
+  ).id;
   const outcome = await runTransaction(db, async (transaction) => {
     const [requestSnap, liveGroupSnap] = await Promise.all([
       transaction.get(requestRef),
@@ -344,7 +362,14 @@ export async function acceptJoinRequest(requestId, groupId, requesterId) {
     }
 
     transaction.update(requestRef, { status: "accepted" });
-    transaction.update(groupRef, { memberIds: arrayUnion(requesterId) });
+    transaction.update(groupRef, {
+      memberIds: arrayUnion(requesterId),
+      chatVisibilityRevision: increment(1),
+    });
+    transaction.set(
+      doc(db, "friendGroups", groupId, "members", requesterId),
+      { joinedAt: serverTimestamp(), chatMembershipId },
+    );
     return { success: true };
   });
 

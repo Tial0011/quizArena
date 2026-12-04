@@ -476,7 +476,7 @@ async function handleCreateGroup() {
   }
 
   input.value = "";
-  const shareText = `Join my Quiz Arena friend group "${name}" with code ${result.code}.`;
+  const shareText = `Join my Quiz Arena friend group "${name}" with code ${result.code}. at https://quizarena.name.ng`;
   const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
   const invite = confirm(`Group created! Invite up to 3 friends with this code: ${result.code}\n\nPress OK to share the invite on WhatsApp, or Cancel to copy the code.`);
   if (invite) {
@@ -828,7 +828,7 @@ function renderGroupCardSkeleton(group) {
               required
             ></textarea>
             <div class="friend-group-chat-compose-footer">
-              <span class="friend-group-chat-compose-hint">Only members of this group can see messages.</span>
+              <span class="friend-group-chat-compose-hint">Members only see messages sent after they join.</span>
               <span class="friend-group-chat-compose-actions">
                 <small data-chat-counter>0/${GROUP_MESSAGE_MAX_LENGTH}</small>
                 <button type="submit" class="btn-primary">Send</button>
@@ -911,7 +911,7 @@ function attachShareButtons(groups) {
       const name = btn.dataset.name;
 
       const text = encodeURIComponent(
-        `Join my "${name}" squad on Quiz Arena and let's see who tops the Global Challenge 🔥 Use code: ${code}`,
+        `Join my "${name}" squad on Quiz Arena https://quizarena.name.ng and let's see who tops the Global Challenge 🔥 Use code: ${code}`,
       );
 
       window.open(`https://wa.me/?text=${text}`, "_blank", "noopener,noreferrer");
@@ -984,12 +984,7 @@ function attachGroupChatEvents(groups) {
       submit.disabled = true;
       sendStatus.textContent = "Sending…";
       try {
-        await sendGroupMessage(
-          group.id,
-          currentUserData.id,
-          currentUserData.name || "Student",
-          text,
-        );
+        await sendGroupMessage(group.id, text);
         textarea.value = "";
         counter.textContent = `0/${GROUP_MESSAGE_MAX_LENGTH}`;
         sendStatus.textContent = "Message sent.";
@@ -1311,6 +1306,9 @@ function startGroupBrainstormTimer(groupId, root) {
       root.querySelectorAll('[data-brainstorm-action="answer"]').forEach((button) => {
         if (button.dataset.sessionId === sessionId) button.disabled = true;
       });
+      root.querySelectorAll('[data-brainstorm-action="reveal"]').forEach((button) => {
+        if (button.dataset.sessionId === sessionId) button.disabled = true;
+      });
       if (requests.has(requestKey)) return;
       requests.add(requestKey);
 
@@ -1372,8 +1370,8 @@ function startGroupChat(group, chat) {
         messagesContainer.innerHTML = `
           <div class="friend-group-chat-empty">
             <span aria-hidden="true">✦</span>
-            <strong>Start the conversation</strong>
-            <p>Share a study win, ask a question, or plan your next quiz together.</p>
+            <strong>No messages since you joined</strong>
+            <p>Earlier group messages stay with the members who were there at the time. Start a fresh conversation here.</p>
           </div>
         `;
       } else {
@@ -1387,7 +1385,13 @@ function startGroupChat(group, chat) {
               <article class="friend-group-chat-system-event" role="note">
                 <span class="friend-group-chat-system-icon" aria-hidden="true">✦</span>
                 <div>
-                  <strong>${escapeHtml(message.eventType === "brainstorm_finished" ? "Brainstorm complete" : "Group update")}</strong>
+                  <strong>${escapeHtml(
+                    message.eventType === "brainstorm_finished"
+                      ? "Brainstorm complete"
+                      : message.eventType === "brainstorm_started"
+                        ? "Brainstorm started"
+                        : "Group update",
+                  )}</strong>
                   <p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>
                   <time>${escapeHtml(time)}</time>
                 </div>
@@ -1420,6 +1424,8 @@ function startGroupChat(group, chat) {
         const latest = newIncoming[newIncoming.length - 1];
         liveStatus.textContent = latest.eventType === "brainstorm_finished"
           ? "Your group brainstorm just finished. The update is in the chat."
+          : latest.eventType === "brainstorm_started"
+            ? "A new group brainstorm has started. The details are in the chat."
           : `New message from ${latest.senderName || "a group member"}.`;
       }
       if (!hasInitialSnapshot) {
