@@ -30,7 +30,7 @@ const groupChatSubscriptions = new Map();
 const groupBrainstormSubscriptions = new Map();
 const groupBrainstormLoading = new Map();
 const groupBrainstormTimers = new Map();
-const groupBrainstormTimeoutRequests = new Map();
+const groupBrainstormExpiredQuestions = new Map();
 let groupChatCleanupObserver = null;
 let joinRequestUnsubscribe = null;
 
@@ -871,8 +871,9 @@ function renderGroupCardSkeleton(group) {
             </div>
             <label class="friend-group-brainstorm-timer-label" for="brainstorm-duration-${escapeHtml(group.id)}">Time to answer each question</label>
             <select id="brainstorm-duration-${escapeHtml(group.id)}" class="friend-group-brainstorm-duration" data-brainstorm-duration disabled>
-              <option value="30" selected>30 seconds</option>
               <option value="10">10 seconds</option>
+              <option value="15">15 seconds</option>
+              <option value="30" selected>30 seconds</option>
             </select>
             <p>Everyone joining must own the selected paid quiz. Free GES 111 is available to every group member.</p>
             <p class="friend-group-brainstorm-status" data-brainstorm-status role="status" aria-live="polite"></p>
@@ -1175,11 +1176,7 @@ function renderBrainstormSession(group, session) {
   ));
   const participantSummary = `${participantCount}/5 joined${names.length ? ` · ${names.join(", ")}` : ""}`;
   if (session.status !== "active") {
-    return `
-      <article class="friend-group-brainstorm-session is-finished">
-        <div><strong>${escapeHtml(session.quizTitle || "Quiz brainstorm")}</strong><span>Brainstorm finished</span></div>
-      </article>
-    `;
+    return "";
   }
 
   const joinAction = !hasJoined
@@ -1224,14 +1221,18 @@ function renderBrainstormSession(group, session) {
         <h4>${escapeHtml(question.question || "Question unavailable")}</h4>
         ${session.revealed
           ? `<div class="friend-group-brainstorm-options">
-              ${(question.options || []).map((option, index) => `
-                <div class="friend-group-brainstorm-option ${index === session.correctOption ? "is-correct" : ""}">
+              ${(question.options || []).map((option, index) => {
+                const isCorrect = index === question.correctOption;
+                const answerCount = Number((question.answerCounts || [])[index] || 0);
+                return `
+                <div class="friend-group-brainstorm-option ${isCorrect ? "is-correct" : ""}">
                   <span>${String.fromCharCode(65 + index)}. ${escapeHtml(option)}</span>
-                  <small>${Number((session.answerCounts || [])[index] || 0)} answer${Number((session.answerCounts || [])[index] === 1) ? "" : "s"}</small>
+                  <small>${isCorrect ? "✓ Correct · " : ""}${answerCount} answer${answerCount === 1 ? "" : "s"}</small>
                 </div>
-              `).join("")}
+              `;
+              }).join("")}
             </div>
-            <p class="friend-group-brainstorm-reveal">${Number(session.correctCount || 0)} of ${displayAnsweredCount} answered correctly.</p>`
+            <p class="friend-group-brainstorm-reveal">${Number(question.correctCount || 0)} of ${displayAnsweredCount} answered correctly.</p>`
           : answered
             ? `<p class="friend-group-brainstorm-waiting">Your answer is in. Discuss it with your group while you wait for the host to reveal the answer.</p>`
             : `<div class="friend-group-brainstorm-options">
@@ -1254,7 +1255,9 @@ function renderBrainstormSession(group, session) {
               <button type="button" class="btn-secondary" data-brainstorm-action="reveal" data-session-id="${sessionId}" ${answered ? "" : "disabled"}>
                 Reveal answer
               </button>
-              ${answered ? "" : `<small>Submit your answer too so you’re included in the count.</small>`}
+              <small data-brainstorm-reveal-hint>${answered
+                ? "Reveal the answer to unlock the next question."
+                : "Submit your answer too so you’re included in the count. Reveal to unlock the next question."}</small>
             </div>`
         }
         <button type="button" class="btn-secondary" data-brainstorm-action="end" data-session-id="${sessionId}">End session</button>
@@ -1288,10 +1291,10 @@ function startGroupBrainstormTimer(groupId, root) {
       return;
     }
 
-    let requests = groupBrainstormTimeoutRequests.get(groupId);
-    if (!requests) {
-      requests = new Set();
-      groupBrainstormTimeoutRequests.set(groupId, requests);
+    let expiredQuestions = groupBrainstormExpiredQuestions.get(groupId);
+    if (!expiredQuestions) {
+      expiredQuestions = new Set();
+      groupBrainstormExpiredQuestions.set(groupId, expiredQuestions);
     }
     root.querySelectorAll("[data-brainstorm-countdown]").forEach((timer) => {
       const deadline = Number(timer.dataset.deadline);
@@ -1302,27 +1305,21 @@ function startGroupBrainstormTimer(groupId, root) {
 
       const sessionId = timer.dataset.sessionId;
       const questionIndex = timer.dataset.questionIndex;
-      const requestKey = `${sessionId}:${questionIndex}`;
+      const questionKey = `${sessionId}:${questionIndex}`;
       root.querySelectorAll('[data-brainstorm-action="answer"]').forEach((button) => {
         if (button.dataset.sessionId === sessionId) button.disabled = true;
       });
       root.querySelectorAll('[data-brainstorm-action="reveal"]').forEach((button) => {
-        if (button.dataset.sessionId === sessionId) button.disabled = true;
+        if (button.dataset.sessionId !== sessionId) return;
+        button.disabled = false;
+        const hint = button.parentElement.querySelector("[data-brainstorm-reveal-hint]");
+        if (hint) hint.textContent = "Time is up. Reveal the answer when ready to unlock the next question.";
       });
-      if (requests.has(requestKey)) return;
-      requests.add(requestKey);
+      if (expiredQuestions.has(questionKey)) return;
+      expiredQuestions.add(questionKey);
 
       const status = root.querySelector("[data-brainstorm-status]");
-      status.textContent = "Time is up. Revealing the answer…";
-      callGroupBrainstorm("timeout-reveal", { groupId, sessionId }).then(() => {
-        status.textContent = "Time is up. The answer has been revealed.";
-      }).catch((error) => {
-        const retryDelay = error.message === "The timer is still running." ? 1000 : 5000;
-        window.setTimeout(() => requests.delete(requestKey), retryDelay);
-        status.textContent = error.message === "The timer is still running."
-          ? "Time is up. Revealing the answer…"
-          : error.message || "The answer reveal could not be completed yet.";
-      });
+      status.textContent = "Time is up. The host can reveal the answer when ready.";
     });
   };
   const intervalId = window.setInterval(tick, 1000);
@@ -1334,7 +1331,7 @@ function stopGroupBrainstormTimer(groupId) {
   const intervalId = groupBrainstormTimers.get(groupId);
   if (intervalId) window.clearInterval(intervalId);
   groupBrainstormTimers.delete(groupId);
-  groupBrainstormTimeoutRequests.delete(groupId);
+  groupBrainstormExpiredQuestions.delete(groupId);
 }
 
 function startGroupChat(group, chat) {

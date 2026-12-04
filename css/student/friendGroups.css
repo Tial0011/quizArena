@@ -2584,6 +2584,11 @@
   color: var(--color-text-muted);
 }
 
+.friend-group-brainstorm-option.is-correct small {
+  color: var(--color-success);
+  font-weight: 800;
+}
+
 .friend-group-brainstorm-waiting,
 .friend-group-brainstorm-reveal {
   margin: 10px 0 0;

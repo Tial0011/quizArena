@@ -205,7 +205,7 @@ function recordSessionStarted(
   const hostName = typeof session.hostName === "string" && session.hostName.trim()
     ? session.hostName.trim().slice(0, 120)
     : "Your host";
-  const seconds = [10, 30].includes(session.durationSeconds) ? session.durationSeconds : 30;
+  const seconds = [10, 15, 30].includes(session.durationSeconds) ? session.durationSeconds : 30;
   const message = `${hostName} started a ${seconds}-second-per-question brainstorm for “${quizTitle}” in ${groupName}.`;
   recordGroupChatMessage(
     transaction,
@@ -497,33 +497,21 @@ async function submitAnswer({ db, FieldValue, uid, groupId, sessionId, optionInd
   return { submitted: true };
 }
 
-async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutReveal = false }) {
+async function revealAnswer({ db, FieldValue, uid, groupId, sessionId }) {
   const sessionRef = db.collection("friendGroups").doc(groupId)
     .collection("brainstormSessions").doc(sessionId);
   const initialSnapshot = await sessionRef.get();
   if (!initialSnapshot.exists) fail(404, "This brainstorm session could not be found.");
   const initialSession = initialSnapshot.data();
-  if (
-    timeoutReveal
-      ? !initialSession.memberIds?.includes(uid)
-      : initialSession.hostId !== uid
-  ) {
-    fail(403, timeoutReveal
-      ? "Join this brainstorm before revealing the answer."
-      : "Only the session host can reveal the answer.");
+  if (initialSession.hostId !== uid) {
+    fail(403, "Only the session host can reveal the answer.");
   }
   if (initialSession.status !== "active") {
     fail(409, "This question is not ready to be revealed.");
   }
   if (initialSession.revealed) return { revealed: true };
-  if (!timeoutReveal && isQuestionExpired(initialSession)) {
-    fail(409, "Time is up. The answer will be revealed automatically.");
-  }
-  if (!timeoutReveal && !initialSession.answeredBy?.includes(uid)) {
+  if (!initialSession.answeredBy?.includes(uid) && !isQuestionExpired(initialSession)) {
     fail(409, "Submit your answer before revealing so it is included in the count.");
-  }
-  if (timeoutReveal && !isQuestionExpired(initialSession)) {
-    fail(409, "The timer is still running.");
   }
 
   const privateSnapshot = await sessionRef.collection("private").doc("quiz").get();
@@ -551,22 +539,18 @@ async function revealAnswer({ db, FieldValue, uid, groupId, sessionId, timeoutRe
     const currentSnapshot = await transaction.get(sessionRef);
     if (!currentSnapshot.exists) fail(404, "This brainstorm session could not be found.");
     const currentSession = currentSnapshot.data();
-    const canReveal = timeoutReveal
-      ? currentSession.memberIds?.includes(uid)
-      : currentSession.hostId === uid;
-    if (!canReveal) fail(403, "You are no longer allowed to reveal this answer.");
-    if (!timeoutReveal && !currentSession.answeredBy?.includes(uid)) {
+    if (currentSession.hostId !== uid) fail(403, "You are no longer allowed to reveal this answer.");
+    if (
+      !currentSession.answeredBy?.includes(uid)
+      && !isQuestionExpired(currentSession)
+    ) {
       fail(409, "Submit your answer before revealing so it is included in the count.");
-    }
-    if (!timeoutReveal && isQuestionExpired(currentSession)) {
-      fail(409, "Time is up. The answer will be revealed automatically.");
     }
     if (
       currentSession.status !== "active"
       || currentSession.revealed
       || currentSession.currentQuestionIndex !== initialSession.currentQuestionIndex
       || JSON.stringify([...(currentSession.answeredBy || [])].sort()) !== JSON.stringify(answerUserIds)
-      || (timeoutReveal && !isQuestionExpired(currentSession))
     ) {
       fail(409, "This question has already changed.");
     }
@@ -608,7 +592,7 @@ async function advanceSession({ db, FieldValue, Timestamp, uid, groupId, session
   const nextQuestion = nextIndex < questionIds.length
     ? await getQuestion(db, questionIds[nextIndex])
     : null;
-  const durationSeconds = [10, 30].includes(initialSession.durationSeconds)
+  const durationSeconds = [10, 15, 30].includes(initialSession.durationSeconds)
     ? initialSession.durationSeconds
     : 30;
   await db.runTransaction(async (transaction) => {
@@ -1037,8 +1021,8 @@ exports.handler = async (event) => {
         });
         break;
       case "create":
-        if (![10, 30].includes(body.durationSeconds)) {
-          fail(400, "Choose a 10- or 30-second answer timer.");
+        if (![10, 15, 30].includes(body.durationSeconds)) {
+          fail(400, "Choose a 10-, 15-, or 30-second answer timer.");
         }
         result = await createSession({
           db,
@@ -1061,11 +1045,6 @@ exports.handler = async (event) => {
         break;
       case "reveal":
         result = await revealAnswer({ db, FieldValue, uid, groupId, sessionId });
-        break;
-      case "timeout-reveal":
-        result = await revealAnswer({
-          db, FieldValue, uid, groupId, sessionId, timeoutReveal: true,
-        });
         break;
       case "next":
         result = await advanceSession({ db, FieldValue, Timestamp, uid, groupId, sessionId });
