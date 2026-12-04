@@ -179,6 +179,72 @@ service cloud.firestore {
                           && resource.data.memberIds.hasAll(request.resource.data.memberIds))
                     );
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        function isGroupMember() {
+          return signedIn()
+                 && request.auth.uid in get(
+                   /databases/$(database)/documents/friendGroups/$(id)
+                 ).data.memberIds;
+        }
+
+        allow read: if isGroupMember();
+        allow create: if isGroupMember()
+                      && request.resource.data.keys().hasAll([
+                        "senderId", "senderName", "text", "createdAt"
+                      ])
+                      && request.resource.data.keys().hasOnly([
+                        "senderId", "senderName", "text", "createdAt"
+                      ])
+                      && request.resource.data.senderId == request.auth.uid
+                      && request.resource.data.senderName is string
+                      && request.resource.data.senderName.size() > 0
+                      && request.resource.data.senderName.size() <= 480
+                      && request.resource.data.senderName
+                           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+                      && request.resource.data.text is string
+                      && request.resource.data.text.size() > 0
+                      && request.resource.data.text.size() <= 4000
+                      && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      match /brainstormSessions/{sessionId} {
+        function isGroupMember() {
+          return signedIn()
+                 && request.auth.uid in get(
+                   /databases/$(database)/documents/friendGroups/$(id)
+                 ).data.memberIds;
+        }
+
+        // Session state contains only the current question without its answer key.
+        // The trusted Netlify function handles all session mutations.
+        allow read: if isGroupMember();
+        allow write: if false;
+
+        match /answers/{answerId} {
+          allow read, write: if false;
+        }
+
+        match /private/{documentId} {
+          allow read, write: if false;
+        }
+
+        match /live/{documentId} {
+          function isSessionParticipant() {
+            return isGroupMember()
+                   && get(
+                     /databases/$(database)/documents/friendGroups/$(id)/brainstormSessions/$(sessionId)
+                   ).data.status == "active"
+                   && request.auth.uid in get(
+                     /databases/$(database)/documents/friendGroups/$(id)/brainstormSessions/$(sessionId)
+                   ).data.memberIds;
+          }
+
+          allow read: if isSessionParticipant();
+          allow write: if false;
+        }
+      }
     }
 
     match /groupJoinRequests/{id} {

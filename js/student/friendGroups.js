@@ -12,9 +12,24 @@ import {
   findGlobalRank,
 } from "./friendGroupService.js";
 import { callNetlifyFunction } from "../firebase/netlifyFunctions.js";
+import {
+  GROUP_MESSAGE_MAX_LENGTH,
+  listenToGroupMessages,
+  sendGroupMessage,
+} from "./friendGroupChatService.js";
+import {
+  callGroupBrainstorm,
+  listenToGroupBrainstorms,
+} from "./friendGroupBrainstormService.js";
 
 let currentUserData = {};
 let challengeRankedCache = []; // requested group members and their exact Global Challenge ranks
+const groupChatSubscriptions = new Map();
+const groupBrainstormSubscriptions = new Map();
+const groupBrainstormLoading = new Map();
+const groupBrainstormTimers = new Map();
+const groupBrainstormTimeoutRequests = new Map();
+let groupChatCleanupObserver = null;
 
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({
@@ -38,6 +53,7 @@ export async function renderFriendGroups(userData = {}) {
 }
 
 async function renderFriendGroupsPage(userData) {
+  stopAllGroupChatListeners();
   currentUserData = userData;
   const hasPurchasedQuizzes = (userData.purchasedQuizzes || []).length > 0;
   const showPreviousWeekWinners = new Intl.DateTimeFormat("en-US", {
@@ -46,6 +62,7 @@ async function renderFriendGroupsPage(userData) {
   }).format(new Date()) === "Mon";
 
   registerBackHandler(() => {
+    stopAllGroupChatListeners();
     renderStudentDashboard(currentUserData);
   });
 
@@ -504,6 +521,7 @@ async function loadMyGroups() {
   // was loading — same class of bug fixed elsewhere in this app.
   const container = document.getElementById("myGroupsList");
   if (!container) return groups;
+  stopAllGroupChatListeners();
 
   // Each student can own only one group, so once they've created one
   // the "Create a Group" form has nothing left to do — remove it and
@@ -558,6 +576,8 @@ async function loadMyGroups() {
     .join("");
 
   attachShareButtons(groups);
+  attachGroupChatEvents(groups);
+  attachGroupBrainstormEvents(groups);
 
   return groups;
 }
@@ -599,6 +619,109 @@ function renderGroupCardSkeleton(group) {
         </button>
       </div>
 
+      <section class="friend-group-chat" data-chat-group="${escapeHtml(group.id)}">
+        <button
+          type="button"
+          class="friend-group-chat-toggle"
+          data-chat-toggle
+          aria-expanded="false"
+          aria-controls="group-chat-panel-${escapeHtml(group.id)}"
+        >
+          <span class="friend-group-chat-toggle-icon" aria-hidden="true">✉</span>
+          <span class="friend-group-chat-toggle-copy">
+            <strong>Group chat</strong>
+            <small>Message your squad in real time</small>
+          </span>
+          <span class="friend-group-chat-live"><i aria-hidden="true"></i> Realtime</span>
+          <span class="friend-group-chat-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div
+          id="group-chat-panel-${escapeHtml(group.id)}"
+          class="friend-group-chat-panel"
+          data-chat-panel
+          hidden
+        >
+          <div
+            class="friend-group-chat-messages"
+            data-chat-messages
+            role="log"
+            aria-live="off"
+            aria-relevant="additions"
+            aria-label="${escapeHtml(group.name || "Study squad")} chat messages"
+            tabindex="0"
+          >
+          </div>
+          <p class="friend-group-chat-state" data-chat-state role="status">Open chat to connect.</p>
+          <p class="friend-group-chat-live-status" data-chat-live-status role="status" aria-live="polite"></p>
+          <button type="button" class="friend-group-chat-new-messages" data-chat-new-messages hidden>
+            New messages ↓
+          </button>
+          <form class="friend-group-chat-form" data-chat-form>
+            <textarea
+              id="group-chat-input-${escapeHtml(group.id)}"
+              name="message"
+              aria-label="Write a message to ${escapeHtml(group.name || "your group")}"
+              rows="2"
+              maxlength="${GROUP_MESSAGE_MAX_LENGTH}"
+              placeholder="Message your group…"
+              required
+            ></textarea>
+            <div class="friend-group-chat-compose-footer">
+              <span class="friend-group-chat-compose-hint">Only members of this group can see messages.</span>
+              <span class="friend-group-chat-compose-actions">
+                <small data-chat-counter>0/${GROUP_MESSAGE_MAX_LENGTH}</small>
+                <button type="submit" class="btn-primary">Send</button>
+              </span>
+            </div>
+            <p class="friend-group-chat-status" data-chat-send-status role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+
+      <section class="friend-group-brainstorm" data-brainstorm-group="${escapeHtml(group.id)}">
+        <button
+          type="button"
+          class="friend-group-brainstorm-toggle"
+          data-brainstorm-toggle
+          aria-expanded="false"
+          aria-controls="group-brainstorm-panel-${escapeHtml(group.id)}"
+        >
+          <span class="friend-group-brainstorm-icon" aria-hidden="true">✦</span>
+          <span class="friend-group-brainstorm-copy">
+            <strong>Brainstorm a quiz together</strong>
+            <small>Discuss questions with your squad in real time</small>
+          </span>
+          <span class="friend-group-brainstorm-live">Live</span>
+          <span class="friend-group-chat-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div
+          id="group-brainstorm-panel-${escapeHtml(group.id)}"
+          class="friend-group-brainstorm-panel"
+          data-brainstorm-panel
+          hidden
+        >
+          <form class="friend-group-brainstorm-create" data-brainstorm-form>
+            <label for="brainstorm-quiz-${escapeHtml(group.id)}">Choose a quiz</label>
+            <div class="friend-group-brainstorm-create-row">
+              <select id="brainstorm-quiz-${escapeHtml(group.id)}" data-brainstorm-quiz required disabled>
+                <option value="">Loading your available quizzes…</option>
+              </select>
+              <button type="submit" class="btn-primary" data-brainstorm-create disabled>Start session</button>
+            </div>
+            <label class="friend-group-brainstorm-timer-label" for="brainstorm-duration-${escapeHtml(group.id)}">Time to answer each question</label>
+            <select id="brainstorm-duration-${escapeHtml(group.id)}" class="friend-group-brainstorm-duration" data-brainstorm-duration disabled>
+              <option value="30" selected>30 seconds</option>
+              <option value="10">10 seconds</option>
+            </select>
+            <p>Everyone joining must own the selected paid quiz. Free GES 111 is available to every group member.</p>
+            <p class="friend-group-brainstorm-status" data-brainstorm-status role="status" aria-live="polite"></p>
+          </form>
+          <div class="friend-group-brainstorm-sessions" data-brainstorm-sessions aria-live="polite">
+            <p>Open this panel to see live brainstorm sessions.</p>
+          </div>
+        </div>
+      </section>
+
       ${isOwner ? `<div id="pendingRequests-${escapeHtml(group.id)}" class="pending-requests"></div>` : ""}
 
       <details class="group-leaderboard-details">
@@ -639,6 +762,515 @@ function attachShareButtons(groups) {
       }
     });
   });
+}
+
+function attachGroupChatEvents(groups) {
+  groups.forEach((group) => {
+    const groupChat = [...document.querySelectorAll(".friend-group-chat[data-chat-group]")]
+      .find((element) => element.dataset.chatGroup === group.id);
+    const toggle = groupChat?.querySelector("[data-chat-toggle]");
+    const panel = groupChat?.querySelector("[data-chat-panel]");
+    const form = groupChat?.querySelector("[data-chat-form]");
+    const messages = groupChat?.querySelector("[data-chat-messages]");
+    const textarea = form?.querySelector("textarea");
+    const counter = form?.querySelector("[data-chat-counter]");
+    const sendStatus = form?.querySelector("[data-chat-send-status]");
+
+    if (!groupChat || !toggle || !panel || !form || !messages || !textarea || !counter || !sendStatus) {
+      return;
+    }
+
+    toggle.addEventListener("click", () => {
+      const opening = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(opening));
+      toggle.querySelector(".friend-group-chat-toggle-copy small").textContent =
+        opening ? "Chat with your squad" : "Message your squad in real time";
+      toggle.querySelector(".friend-group-chat-chevron").textContent = opening ? "⌃" : "⌄";
+      panel.hidden = !opening;
+
+      if (opening) {
+        startGroupChat(group, groupChat);
+        textarea.focus();
+      } else {
+        stopGroupChatListener(group.id);
+      }
+    });
+
+    textarea.addEventListener("input", () => {
+      counter.textContent = `${textarea.value.length}/${GROUP_MESSAGE_MAX_LENGTH}`;
+    });
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const text = textarea.value.trim();
+      if (!text) {
+        textarea.focus();
+        return;
+      }
+
+      const submit = form.querySelector('button[type="submit"]');
+      submit.disabled = true;
+      sendStatus.textContent = "Sending…";
+      try {
+        await sendGroupMessage(
+          group.id,
+          currentUserData.id,
+          currentUserData.name || "Student",
+          text,
+        );
+        textarea.value = "";
+        counter.textContent = `0/${GROUP_MESSAGE_MAX_LENGTH}`;
+        sendStatus.textContent = "Message sent.";
+      } catch (error) {
+        console.error(`Could not send message to friend group ${group.id}:`, error);
+        sendStatus.textContent = "Message could not be sent. Check your connection and try again.";
+      } finally {
+        submit.disabled = false;
+        if (groupChat.isConnected) textarea.focus();
+      }
+    });
+
+    groupChat.querySelector("[data-chat-new-messages]")?.addEventListener("click", () => {
+      messages.scrollTop = messages.scrollHeight;
+      groupChat.querySelector("[data-chat-new-messages]").hidden = true;
+    });
+  });
+}
+
+function attachGroupBrainstormEvents(groups) {
+  groups.forEach((group) => {
+    const root = [...document.querySelectorAll("[data-brainstorm-group]")]
+      .find((element) => element.dataset.brainstormGroup === group.id);
+    const toggle = root?.querySelector("[data-brainstorm-toggle]");
+    const panel = root?.querySelector("[data-brainstorm-panel]");
+    const form = root?.querySelector("[data-brainstorm-form]");
+    const quizSelect = root?.querySelector("[data-brainstorm-quiz]");
+    const durationSelect = root?.querySelector("[data-brainstorm-duration]");
+    const createButton = root?.querySelector("[data-brainstorm-create]");
+    const status = root?.querySelector("[data-brainstorm-status]");
+    const sessions = root?.querySelector("[data-brainstorm-sessions]");
+    if (!root || !toggle || !panel || !form || !quizSelect || !durationSelect ||
+      !createButton || !status || !sessions) {
+      return;
+    }
+
+    toggle.addEventListener("click", () => {
+      const opening = toggle.getAttribute("aria-expanded") !== "true";
+      toggle.setAttribute("aria-expanded", String(opening));
+      toggle.querySelector(".friend-group-chat-chevron").textContent = opening ? "⌃" : "⌄";
+      panel.hidden = !opening;
+      if (opening) {
+        openGroupBrainstorm(group, root);
+      } else {
+        groupBrainstormLoading.delete(group.id);
+        stopGroupBrainstormTimer(group.id);
+        stopGroupBrainstormListener(group.id);
+      }
+    });
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!quizSelect.value) {
+        status.textContent = "Choose a quiz to start brainstorming.";
+        return;
+      }
+      createButton.disabled = true;
+      status.textContent = "Starting your brainstorm…";
+      try {
+        await callGroupBrainstorm("create", {
+          groupId: group.id,
+          quizId: quizSelect.value,
+          durationSeconds: Number(durationSelect.value),
+        });
+        status.textContent = "Your live brainstorm is ready. Your friends can join below.";
+      } catch (error) {
+        status.textContent = error.message || "The brainstorm could not be started. Try again.";
+      } finally {
+        createButton.disabled = false;
+      }
+    });
+
+    sessions.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-brainstorm-action]");
+      if (!button || !sessions.contains(button)) return;
+      const action = button.dataset.brainstormAction;
+      const payload = {
+        groupId: group.id,
+        sessionId: button.dataset.sessionId,
+      };
+      if (action === "answer") payload.optionIndex = Number(button.dataset.optionIndex);
+      button.disabled = true;
+      status.textContent = action === "answer" ? "Submitting your answer…" : "Updating the brainstorm…";
+      try {
+        await callGroupBrainstorm(action, payload);
+        status.textContent = action === "answer"
+          ? "Answer submitted. Wait for the host to reveal it."
+          : "";
+      } catch (error) {
+        status.textContent = error.message || "That action could not be completed. Try again.";
+        button.disabled = false;
+      }
+    });
+  });
+}
+
+async function openGroupBrainstorm(group, root) {
+  const select = root.querySelector("[data-brainstorm-quiz]");
+  const createButton = root.querySelector("[data-brainstorm-create]");
+  const status = root.querySelector("[data-brainstorm-status]");
+  const sessions = root.querySelector("[data-brainstorm-sessions]");
+  if (groupBrainstormSubscriptions.has(group.id) || groupBrainstormLoading.has(group.id)) return;
+  const requestToken = {};
+  groupBrainstormLoading.set(group.id, requestToken);
+
+  select.disabled = true;
+  createButton.disabled = true;
+  select.innerHTML = `<option value="">Loading your available quizzes…</option>`;
+  status.textContent = "";
+  sessions.innerHTML = `<p>Connecting to live sessions…</p>`;
+  try {
+    const result = await callGroupBrainstorm("list", { groupId: group.id });
+    if (
+      groupBrainstormLoading.get(group.id) !== requestToken
+      || !root.isConnected
+      || root.querySelector("[data-brainstorm-panel]").hidden
+    ) return;
+    select.innerHTML = result.quizzes.map((quiz) => (
+      `<option value="${escapeHtml(quiz.id)}">${escapeHtml(quiz.title)}</option>`
+    )).join("");
+    select.disabled = result.quizzes.length === 0;
+    root.querySelector("[data-brainstorm-duration]").disabled = result.quizzes.length === 0;
+    createButton.disabled = result.quizzes.length === 0;
+    const unsubscribe = listenToGroupBrainstorms(
+      group.id,
+      (items) => {
+        if (!root.isConnected) {
+          stopGroupBrainstormListener(group.id);
+          return;
+        }
+        sessions.innerHTML = items.length
+          ? items.map((session) => renderBrainstormSession(group, session)).join("")
+          : `<div class="friend-group-brainstorm-empty">
+              <strong>No live brainstorm yet</strong>
+              <span>Start one above and invite your group to join.</span>
+            </div>`;
+      },
+      (error) => {
+        console.error(`Brainstorm listener failed for friend group ${group.id}:`, error);
+        if (sessions.isConnected) {
+          sessions.innerHTML = `<p class="friend-group-brainstorm-error">Live sessions could not load. Check your connection and group membership.</p>`;
+        }
+      },
+    );
+    groupBrainstormSubscriptions.set(group.id, { unsubscribe, root });
+    startGroupBrainstormTimer(group.id, root);
+    observeGroupChatLifecycle();
+  } catch (error) {
+    console.error(`Could not load brainstorm options for friend group ${group.id}:`, error);
+    if (groupBrainstormLoading.get(group.id) !== requestToken || !root.isConnected) return;
+    select.innerHTML = `<option value="">Quizzes could not be loaded</option>`;
+    status.textContent = error.message || "Available quizzes could not be loaded. Please try again.";
+  } finally {
+    if (groupBrainstormLoading.get(group.id) === requestToken) {
+      groupBrainstormLoading.delete(group.id);
+    }
+  }
+}
+
+function renderBrainstormSession(group, session) {
+  const participants = Array.isArray(session.participants) ? session.participants : [];
+  const isHost = session.hostId === currentUserData.id;
+  const hasJoined = Array.isArray(session.memberIds) && session.memberIds.includes(currentUserData.id);
+  const sessionId = escapeHtml(session.id);
+  const names = participants.map((participant) => escapeHtml(
+    participant.uid === currentUserData.id ? "You" : participant.name || "Student",
+  ));
+  const participantSummary = `${participants.length}/5 joined${names.length ? ` · ${names.join(", ")}` : ""}`;
+  if (session.status !== "active") {
+    return `
+      <article class="friend-group-brainstorm-session is-finished">
+        <div><strong>${escapeHtml(session.quizTitle || "Quiz brainstorm")}</strong><span>Brainstorm finished</span></div>
+      </article>
+    `;
+  }
+
+  const joinAction = !hasJoined
+    ? `<button type="button" class="btn-primary" data-brainstorm-action="join" data-session-id="${sessionId}">Join brainstorm</button>
+       <p>To join a paid quiz session, you must own this quiz. Free GES 111 is open to everyone.</p>`
+    : "";
+  const question = session.currentQuestion || {};
+  const questionReady = typeof question.question === "string" && Array.isArray(question.options);
+  const deadlineMillis = session.questionDeadline?.toMillis?.();
+  const answered = Array.isArray(session.answeredBy) && session.answeredBy.includes(currentUserData.id);
+  const questionHtml = !hasJoined
+    ? ""
+    : !questionReady
+      ? `<p class="friend-group-brainstorm-waiting">Loading the current question…</p>`
+    : `
+      <div class="friend-group-brainstorm-question">
+        <div class="friend-group-brainstorm-question-meta">
+          Question ${Number(session.currentQuestionIndex || 0) + 1} of ${Number(session.questionCount || 0)}
+          <span>${(session.answeredBy || []).length}/${participants.length} answered</span>
+        </div>
+        ${!session.revealed && Number.isFinite(deadlineMillis)
+          ? `          <div class="friend-group-brainstorm-countdown" data-brainstorm-countdown data-session-id="${sessionId}" data-question-index="${Number(session.currentQuestionIndex || 0)}" data-deadline="${deadlineMillis}" role="timer" aria-label="Time left to answer">
+              <span>Time left to answer</span>
+              <strong>--s</strong>
+            </div>`
+          : ""}
+        ${typeof question.image === "string"
+          && (question.image.startsWith("https://") || question.image.startsWith("http://"))
+          ? `<img src="${escapeHtml(question.image)}" alt="" loading="lazy" />`
+          : ""}
+        <h4>${escapeHtml(question.question || "Question unavailable")}</h4>
+        ${session.revealed
+          ? `<div class="friend-group-brainstorm-options">
+              ${(question.options || []).map((option, index) => `
+                <div class="friend-group-brainstorm-option ${index === session.correctOption ? "is-correct" : ""}">
+                  <span>${String.fromCharCode(65 + index)}. ${escapeHtml(option)}</span>
+                  <small>${Number((session.answerCounts || [])[index] || 0)} answer${Number((session.answerCounts || [])[index] === 1) ? "" : "s"}</small>
+                </div>
+              `).join("")}
+            </div>
+            <p class="friend-group-brainstorm-reveal">${Number(session.correctCount || 0)} of ${(session.answeredBy || []).length} answered correctly.</p>`
+          : answered
+            ? `<p class="friend-group-brainstorm-waiting">Your answer is in. Discuss it with your group while you wait for the host to reveal the answer.</p>`
+            : `<div class="friend-group-brainstorm-options">
+                ${(question.options || []).map((option, index) => `
+                  <button type="button" data-brainstorm-action="answer" data-session-id="${sessionId}" data-option-index="${index}">
+                    <span>${String.fromCharCode(65 + index)}.</span> ${escapeHtml(option)}
+                  </button>
+                `).join("")}
+              </div>`
+        }
+      </div>
+    `;
+  const hostControls = isHost && hasJoined && questionReady
+    ? `<div class="friend-group-brainstorm-controls">
+        ${session.revealed
+          ? `<button type="button" class="btn-primary" data-brainstorm-action="next" data-session-id="${sessionId}">
+              ${Number(session.currentQuestionIndex || 0) + 1 >= Number(session.questionCount || 0) ? "Finish session" : "Next question"}
+            </button>`
+          : `<button type="button" class="btn-secondary" data-brainstorm-action="reveal" data-session-id="${sessionId}">Reveal answer</button>`
+        }
+        <button type="button" class="btn-secondary" data-brainstorm-action="end" data-session-id="${sessionId}">End session</button>
+      </div>`
+    : "";
+  const leaveButton = hasJoined && !isHost
+    ? `<button type="button" class="btn-secondary" data-brainstorm-action="leave" data-session-id="${sessionId}">Leave session</button>`
+    : "";
+  return `
+    <article class="friend-group-brainstorm-session">
+      <header class="friend-group-brainstorm-session-header">
+        <div>
+          <span class="friend-group-brainstorm-live"><i aria-hidden="true"></i> LIVE</span>
+          <h3>${escapeHtml(session.quizTitle || "Quiz brainstorm")}</h3>
+          <p>Hosted by ${escapeHtml(session.hostName || "a group member")} · ${escapeHtml(participantSummary)}</p>
+        </div>
+      </header>
+      ${joinAction}
+      ${questionHtml}
+      ${hostControls}
+      ${leaveButton}
+    </article>
+  `;
+}
+
+function startGroupBrainstormTimer(groupId, root) {
+  if (groupBrainstormTimers.has(groupId)) return;
+  const tick = () => {
+    if (!root.isConnected || root.querySelector("[data-brainstorm-panel]").hidden) {
+      stopGroupBrainstormTimer(groupId);
+      return;
+    }
+
+    let requests = groupBrainstormTimeoutRequests.get(groupId);
+    if (!requests) {
+      requests = new Set();
+      groupBrainstormTimeoutRequests.set(groupId, requests);
+    }
+    root.querySelectorAll("[data-brainstorm-countdown]").forEach((timer) => {
+      const deadline = Number(timer.dataset.deadline);
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      timer.querySelector("strong").textContent = `${remaining}s`;
+      timer.classList.toggle("is-urgent", remaining <= 5);
+      if (remaining > 0) return;
+
+      const sessionId = timer.dataset.sessionId;
+      const questionIndex = timer.dataset.questionIndex;
+      const requestKey = `${sessionId}:${questionIndex}`;
+      root.querySelectorAll('[data-brainstorm-action="answer"]').forEach((button) => {
+        if (button.dataset.sessionId === sessionId) button.disabled = true;
+      });
+      if (requests.has(requestKey)) return;
+      requests.add(requestKey);
+
+      const status = root.querySelector("[data-brainstorm-status]");
+      status.textContent = "Time is up. Revealing the answer…";
+      callGroupBrainstorm("timeout-reveal", { groupId, sessionId }).then(() => {
+        status.textContent = "Time is up. The answer has been revealed.";
+      }).catch((error) => {
+        const retryDelay = error.message === "The timer is still running." ? 1000 : 5000;
+        window.setTimeout(() => requests.delete(requestKey), retryDelay);
+        status.textContent = error.message === "The timer is still running."
+          ? "Time is up. Revealing the answer…"
+          : error.message || "The answer reveal could not be completed yet.";
+      });
+    });
+  };
+  const intervalId = window.setInterval(tick, 1000);
+  groupBrainstormTimers.set(groupId, intervalId);
+  tick();
+}
+
+function stopGroupBrainstormTimer(groupId) {
+  const intervalId = groupBrainstormTimers.get(groupId);
+  if (intervalId) window.clearInterval(intervalId);
+  groupBrainstormTimers.delete(groupId);
+  groupBrainstormTimeoutRequests.delete(groupId);
+}
+
+function startGroupChat(group, chat) {
+  if (groupChatSubscriptions.has(group.id)) return;
+  const messagesContainer = chat.querySelector("[data-chat-messages]");
+  const state = chat.querySelector("[data-chat-state]");
+  const liveStatus = chat.querySelector("[data-chat-live-status]");
+  const newMessagesButton = chat.querySelector("[data-chat-new-messages]");
+  let hasInitialSnapshot = false;
+  let previousMessageIds = new Set();
+  state.hidden = false;
+  state.textContent = "Connecting to group chat…";
+
+  const unsubscribe = listenToGroupMessages(
+    group.id,
+    (messages) => {
+      if (!chat.isConnected) {
+        stopGroupChatListener(group.id);
+        return;
+      }
+
+      const wasNearBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop -
+        messagesContainer.clientHeight < 48;
+      const newMessages = hasInitialSnapshot
+        ? messages.filter((message) => !previousMessageIds.has(message.id))
+        : [];
+      const newIncoming = newMessages.filter(
+        (message) => message.senderId !== currentUserData.id,
+      );
+      previousMessageIds = new Set(messages.map((message) => message.id));
+
+      if (messages.length === 0) {
+        messagesContainer.innerHTML = `
+          <div class="friend-group-chat-empty">
+            <span aria-hidden="true">✦</span>
+            <strong>Start the conversation</strong>
+            <p>Share a study win, ask a question, or plan your next quiz together.</p>
+          </div>
+        `;
+      } else {
+        messagesContainer.innerHTML = messages.map((message) => {
+          const ownMessage = message.senderId === currentUserData.id;
+          const timestamp = message.createdAt?.toDate?.();
+          const time = timestamp
+            ? timestamp.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })
+            : "Sending";
+          return `
+            <article class="friend-group-chat-message ${ownMessage ? "is-own-message" : ""}">
+              <span class="friend-group-chat-message-author">${escapeHtml(ownMessage ? "You" : message.senderName || "Student")}</span>
+              <p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>
+              <time>${escapeHtml(time)}</time>
+            </article>
+          `;
+        }).join("");
+      }
+
+      if (!hasInitialSnapshot || wasNearBottom ||
+        newMessages.some((message) => message.senderId === currentUserData.id)) {
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        newMessagesButton.hidden = true;
+      } else if (newIncoming.length) {
+        newMessagesButton.hidden = false;
+      }
+      if (newIncoming.length && liveStatus) {
+        const latest = newIncoming[newIncoming.length - 1];
+        liveStatus.textContent = `New message from ${latest.senderName || "a group member"}.`;
+      }
+      if (!hasInitialSnapshot) {
+        state.hidden = true;
+        hasInitialSnapshot = true;
+      }
+    },
+    (error) => {
+      console.error(`Friend group chat listener failed for ${group.id}:`, error);
+      if (state?.isConnected) {
+        state.hidden = false;
+        state.textContent = "Chat couldn't load. Check your connection and group membership.";
+      }
+    },
+  );
+
+  groupChatSubscriptions.set(group.id, { unsubscribe, chat });
+  observeGroupChatLifecycle();
+}
+
+function observeGroupChatLifecycle() {
+  if (groupChatCleanupObserver) return;
+  const app = document.getElementById("app");
+  if (!app) return;
+  groupChatCleanupObserver = new MutationObserver(() => {
+    for (const [groupId, subscription] of groupChatSubscriptions) {
+      if (!subscription.chat.isConnected) stopGroupChatListener(groupId);
+    }
+    for (const [groupId, subscription] of groupBrainstormSubscriptions) {
+      if (!subscription.root.isConnected) {
+        stopGroupBrainstormTimer(groupId);
+        stopGroupBrainstormListener(groupId);
+      }
+    }
+    if (groupChatSubscriptions.size === 0 && groupBrainstormSubscriptions.size === 0) {
+      groupChatCleanupObserver.disconnect();
+      groupChatCleanupObserver = null;
+    }
+  });
+  groupChatCleanupObserver.observe(app, { childList: true, subtree: true });
+}
+
+function stopGroupChatListener(groupId) {
+  const subscription = groupChatSubscriptions.get(groupId);
+  if (!subscription) return;
+  subscription.unsubscribe();
+  groupChatSubscriptions.delete(groupId);
+  if (groupChatSubscriptions.size === 0 && groupBrainstormSubscriptions.size === 0 && groupChatCleanupObserver) {
+    groupChatCleanupObserver.disconnect();
+    groupChatCleanupObserver = null;
+  }
+}
+
+function stopGroupBrainstormListener(groupId) {
+  const subscription = groupBrainstormSubscriptions.get(groupId);
+  if (!subscription) return;
+  subscription.unsubscribe();
+  groupBrainstormSubscriptions.delete(groupId);
+  if (groupChatSubscriptions.size === 0 && groupBrainstormSubscriptions.size === 0 && groupChatCleanupObserver) {
+    groupChatCleanupObserver.disconnect();
+    groupChatCleanupObserver = null;
+  }
+}
+
+function stopAllGroupChatListeners() {
+  for (const groupId of groupChatSubscriptions.keys()) {
+    stopGroupChatListener(groupId);
+  }
+  for (const groupId of groupBrainstormSubscriptions.keys()) {
+    stopGroupBrainstormTimer(groupId);
+    stopGroupBrainstormListener(groupId);
+  }
+  groupBrainstormLoading.clear();
 }
 
 async function loadGroupDetails(group) {
